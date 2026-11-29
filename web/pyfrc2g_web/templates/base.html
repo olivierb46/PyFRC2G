@@ -54,8 +54,10 @@
       {{ nav('main.uploads', 'Configuration files', 'upload') }}
       {{ nav('main.runs', 'Analyses', 'runs', 'main.run') }}
       {{ nav('main.compare', 'Compare', 'compare') }}
+      <a href="{{ url_for('main.change_review') }}" class="{{ 'active' if request.endpoint == 'main.change_review' }}">{{ icon('accepted') }}Change review{% if pending_changes() %} <span class="nav-count" title="Rule changes to validate">{{ pending_changes() }}</span>{% endif %}</a>
       {{ nav('main.remediation_list', 'Remediation', 'accepted') }}
       {{ nav('main.trends', 'Trends', 'trends') }}
+      {{ nav('main.executive_report', 'Executive report', 'dashboard') }}
       {{ nav('main.flows', 'Flow search', 'flows') }}
       {{ nav('main.simulate_rule', 'Simulate a rule', 'flows') }}
       {{ nav('main.compliance', 'Compliance', 'compliance') }}

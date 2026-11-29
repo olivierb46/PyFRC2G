@@ -57,7 +57,8 @@ KINDS = (("email", "Email"), ("webhook", "Webhook (signed JSON)"), ("slack", "Sl
 EVENTS = (("critical", "New critical finding"), ("high", "New high finding"),
           ("drift", "Risk score rise"), ("permissive", "New permissive rule (any)"),
           ("failed", "Analysis failed"), ("stale", "Analysis too old"),
-          ("window", "Change outside the maintenance window"), ("attack", "Account under attack (sign-in)"))
+          ("window", "Change outside the maintenance window"), ("attack", "Account under attack (sign-in)"),
+          ("review", "Rule changes to validate"), ("temporary", "Temporary rule expired"))
 SEVERITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 SLACK_HOSTS = ("hooks.slack.com",)
 TEAMS_SUFFIXES = (".webhook.office.com", ".logic.azure.com", ".powerplatform.com", ".office.com")
@@ -518,6 +519,35 @@ def check_window(db, host, data, text, labels=None, moment=None):
     alert = {"firewall": host, "events": ["window"], "score_before": None,
              "score_after": (data.get("risk") or {}).get("score"), "counts": {},
              "note": f"{len(changes)} rule change(s) detected outside the maintenance window", "findings": findings}
+    return notifier.alert(alert, labels)
+
+
+def change_alert(db, host, changes, labels=None):
+    """Alert that an analysis recorded rule changes waiting for validation. Return the channels reached."""
+    if not changes:
+        return 0
+    db.add_event("system", "changes to validate", f"{host}: {len(changes)} rule change(s) waiting for validation")
+    notifier = getattr(db, "notifier", None)
+    if notifier is None:
+        return 0
+    findings = [{"severity": c.get("CHANGE", ""), "check": "", "rule": rule_key(c), "detail": c.get("DETAIL", "")}
+                for c in changes[:MAX_FINDINGS]]
+    alert = {"firewall": host, "events": ["review"], "score_before": None, "score_after": None, "counts": {},
+             "note": f"{len(changes)} rule change(s) to validate (Change review page)", "findings": findings}
+    return notifier.alert(alert, labels)
+
+
+def temporary_alert(db, host, expired, labels=None):
+    """Alert that temporary rules passed their end date. `expired` = [(rule key, end date)]. Channels reached."""
+    if not expired:
+        return 0
+    notifier = getattr(db, "notifier", None)
+    if notifier is None:
+        return 0
+    findings = [{"severity": "", "check": "TEMPORARY RULE", "rule": key, "detail": f"expired {end}"}
+                for key, end in expired[:MAX_FINDINGS]]
+    alert = {"firewall": host, "events": ["temporary"], "score_before": None, "score_after": None, "counts": {},
+             "note": f"{len(expired)} temporary rule(s) past their end date: remove them", "findings": findings}
     return notifier.alert(alert, labels)
 
 

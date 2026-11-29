@@ -64,6 +64,8 @@ PAGES = (
     ("main.compare", "Compare", "two firewalls two analyses differences carp before after", None),
     ("main.remediation_list", "Remediation", "findings assigned due date follow-up fix", None),
     ("main.trends", "Trends", "score evolution history charts", None),
+    ("main.executive_report", "Executive report", "management summary direction pdf print kpi sites", None),
+    ("main.change_review", "Change review", "validate reject rule changes added modified removed ticket", None),
     ("main.flows", "Flow search", "can a reach b port reachability", None),
     ("main.simulate_rule", "Simulate a rule", "new rule impact change request", None),
     ("main.compliance", "Compliance", "iso 27001 cis nis2 frameworks controls", None),

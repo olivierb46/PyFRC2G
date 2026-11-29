@@ -448,14 +448,21 @@ def _analyse_one(state, run_id, work, loaded, kind, source_label, firewall_id=No
         from pyfrc2g_web import remediation
 
         remediation.sync(db, host, data)  # Tracked findings that are gone are fixed, those that return reopen.
-        if previous is not None and getattr(db, "notifier", None) is not None:
+        from pyfrc2g_web import changereview
+
+        new_changes = changereview.record(db, host, analysis_id, data)  # Rule changes wait for a validation.
+        notifier = getattr(db, "notifier", None)
+        if new_changes or (previous is not None and notifier is not None):
             from pyfrc2g_web import access, notify
 
             labels = next(({"site": gw["site"], "tags": gw["tags"]} for gw in access.labelled_gateways(db)
-                           if gw["name"] == host), {})
-            notify.analysis_alert(db, previous, data, host, labels)
-            notify.check_window(db, host, data, (opts or {}).get("change_windows") or settings.get("change_windows"),
-                                labels)
+                           if gw["name"] == host), {})  # Alerts are routed by site and tag.
+            if new_changes:
+                notify.change_alert(db, host, data.get("changes") or [], labels)
+            if previous is not None and notifier is not None:  # For the alerts (notify.py).
+                notify.analysis_alert(db, previous, data, host, labels)
+                notify.check_window(db, host, data,
+                                    (opts or {}).get("change_windows") or settings.get("change_windows"), labels)
         db.prune_analyses(gateway_id, (opts or {}).get("retention") or settings.get("retention", 30))
         logging.info(f"✓ Analysis of {host} stored ({len(artifacts)} files, encrypted)")
         if fwopts.ciso_auto(opts, settings) if opts else settings.get("ciso_auto"):
@@ -773,13 +780,14 @@ class Scheduler:
         if self.db.get_meta("risk_reminder_day") == today:
             return
         self.db.set_meta("risk_reminder_day", today)
-        from pyfrc2g_web import exceptions, remediation, review
+        from pyfrc2g_web import changereview, exceptions, remediation, review
 
         for name, task in (("accepted risk reminder", lambda: exceptions.remind(self.db, self.reminder_days)),
                            ("accepted risk expiry", lambda: exceptions.expire(self.db, self.runner)),
                            ("upload purge", self.db.prune_uploads),
                            ("review reminder", lambda: review.remind(self.db)),
-                           ("remediation reminder", lambda: remediation.remind(self.db))):
+                           ("remediation reminder", lambda: remediation.remind(self.db)),
+                           ("change validation reminder", lambda: changereview.remind(self.db))):
             try:
                 task()
             except Exception as e:

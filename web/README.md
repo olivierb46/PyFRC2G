@@ -87,6 +87,10 @@ Commands of the application are run in the container, for example
 | [![Search](../img/web-search.png)](../img/web-search.png) | [![Remediation](../img/web-remediation.png)](../img/web-remediation.png) |
 | **Compliance** | **Users and account review** |
 | [![Compliance](../img/web-compliance.png)](../img/web-compliance.png) | [![Users](../img/web-users-review.png)](../img/web-users-review.png) |
+| **Change review** | **Executive report** |
+| [![Change review](../img/web-change-review.png)](../img/web-change-review.png) | [![Executive report](../img/web-executive.png)](../img/web-executive.png) |
+| **Cleanup plan: temporary and broad rules** | |
+| [![Cleanup plan](../img/web-cleanup.png)](../img/web-cleanup.png) | |
 
 - **Dashboard**: risk score of each firewall with its trend, number of rules and findings, critical findings, comparison charts, latest analyses
 - **Firewall page**: overview (risk score over time, findings by severity, actions, rules and risk per interface, most severe findings), filterable tables of rules, audit findings, changes, NAT and rule usage, zone matrix, Graphviz graphs displayed in the page (zones view and one graph per interface), PDF / HTML / Excel / CSV reports, history of the stored analyses
@@ -95,6 +99,10 @@ Commands of the application are run in the container, for example
 - **API firewalls** (admin): pfSense, OPNsense and nfSensei (read-only API key; nfSensei is also analysed from a backup file, see above) with their credentials, TLS verification and internal CA; connection test; "analyse now" and automatic analysis on a schedule; per-firewall options (see below)
 - **Settings** (admin): schedule, number of analyses kept, audit parameters (WAN interfaces, administration / sensitive ports, unused days) and the compliance policy edited and validated in the page
 - **Compare**: two firewalls or two analyses of the same firewall (rules, NAT rules, findings, accepted risks), with a swap button and a one-click comparison with the previous analysis from the firewall page
+- **Change review**: every rule added, modified or removed since the previous analysis waits for an operator or an administrator to validate it (with the change ticket) or reject it (to revert); the menu shows how many wait, overdue ones are reminded and announced to the channels
+- **Temporary rules**: an end date on a rule (Rule review); the expired ones are flagged, listed in the cleanup plan, reminded daily and announced
+- **Cleanup plan**: also lists broad “pass” rules with little traffic (from the hit counters) to tighten or remove, and the ones with a lot of traffic to log, then replace by the flows seen
+- **Executive report**: a one-page summary for managers (score trend, environments, sites, most exposed firewalls, accepted risks by expiry, follow-up, compliance), printable and as a PDF
 - **Search**: one box (key `/`) over the pages of the application (Users, Compare...; only those the user may open), rules, NAT, findings, aliases and objects, accepted risks and remediation, limited to the firewalls the user may see
 - **Environments**: each firewall can be marked production, pre-production, staging or laboratory; the dashboard filters on it and shows the figures per environment
 - **Account review**: accounts idle for `PYFRC2G_INACTIVE_DAYS` days are flagged and can be disabled in one click (a disabled account cannot sign in nor use a token)
@@ -268,7 +276,7 @@ can be limited to some firewalls (`site: Paris; tag: prod; fw: fw1`) and sends e
 (firewall, score, counts) or the *detailed* new findings. *Test* sends a harmless message.
 
 **More events.** *Analysis too old*: an API firewall not analysed for N hours (default 48, 0 = never; once per
-silent period). *Change outside the maintenance window*: rule changes found by an analysis outside the windows
+silent period). *Rule changes to validate* and *Temporary rule expired*: the changes recorded by an analysis in the Change review page, and the temporary rules past their end date. *Change outside the maintenance window*: rule changes found by an analysis outside the windows
 (`mon-fri 22:00-06:00`, one per line, globally in Settings or per firewall); the time is the one of the analysis, a
 configuration does not say when it was changed. *Weekly summary* is a report format sent in the body of the email
 (score changes, stale firewalls, accepted risks expiring, rules to review), planned like the other reports.

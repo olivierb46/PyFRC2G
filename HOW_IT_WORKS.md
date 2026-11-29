@@ -270,6 +270,8 @@ The **metadata** of every report gives the integrity proof: the SHA-256 fingerpr
 | **Firewall page** | Overview, rules, audit (and acceptance of a finding), changes, NAT, matrix, usage, graphs, reports, history. |
 | **Configuration files** | Upload a file (with name, site and CISO ids if you want); every firewall coming from a file has its own **Settings** page. |
 | **Compare** | Comparison of two firewalls or two analyses. |
+| **Change review** | The rule changes found by the analyses, to validate or reject (menu badge = changes waiting). |
+| **Executive report** | One page for managers: score trend, environments, sites, accepted risks by expiry, follow-up, compliance; printable, PDF. |
 | **Analyses** | Journal of the analyses, with their live log. |
 | **Trends** | Per firewall, over the stored analyses: risk score, findings, overly permissive rules (any → any), critical + high findings, number of rules. |
 | **Flow search** | "Can A reach B on this port?" evaluated on the rules of the stored analyses. |
@@ -319,8 +321,25 @@ either (visible to admins and auditors).
 
 - **Rule review**: a rule can have an owner, a ticket and a comment, and a review date; one not reviewed for the
   review period (12 months by default) is overdue. The notes follow the rule from one analysis to the next.
+  A rule can also be **temporary**, with an end date: once it has passed the rule is flagged in the review, listed
+  in the cleanup plan, reminded once a day (event, SIEM) and announced to the channels subscribed to *Temporary
+  rule expired*.
 - **Cleanup plan**: unused, shadowed, redundant, overlapping, disabled and undocumented rules with the advice for
-  each and the score without them. Useful before a review: it is where the rule base can shrink.
+  each and the score without them. Useful before a review: it is where the rule base can shrink. It also lists
+  the **temporary rules past their end date**, and the **broad rules to tighten**: "pass" rules opening a whole
+  side and every port, with the traffic counters of the firewall (when the analysis has them). Little traffic: find
+  who uses the rule, replace it by explicit rules or remove it. A lot of traffic: log it for a while, then replace
+  it by the flows seen. Counters give volumes, not addresses: the explicit rules come from the firewall logs.
+- **Change review**: every rule added, modified or removed since the previous analysis waits on the *Change
+  review* page until an operator or an administrator **validates** it (with the change ticket and a comment) or
+  **rejects** it (an unauthorised change to revert). The first analysis of a firewall is the starting point:
+  nothing to validate. A decision keeps who, when, the ticket and the comment; the menu shows how many changes
+  wait. Pending for 7 days or more, a change is overdue and reminded once a day (event, SIEM); new changes are
+  announced to the channels subscribed to *Rule changes to validate*.
+- **Executive report**: one page for a manager, on screen, printable and as a PDF: average risk score and its
+  trend, figures per environment and per site, the most exposed firewalls, accepted risks by expiry, remediation,
+  rule changes waiting for validation, temporary rules and the compliance with the frameworks. It only reads what
+  the application holds, for the firewalls the user may see.
 - **Flow search**: for a source, a destination, a protocol and a port, the first rule of each interface that covers
   the whole flow, and the earlier rules that may also apply. A rule using something that cannot be resolved (FQDN,
   URL table) is *uncertain*, never counted as a match. NAT and routing are not simulated: it answers "what do the
@@ -343,6 +362,8 @@ Administration > Notifications. After each analysis the application compares the
 - a **new permissive rule** (any → any checks);
 - a **failed analysis**;
 - an API firewall **not analysed for too long** (48 hours by default; announced once);
+- rule **changes waiting for validation** (*Rule changes to validate*) and **temporary rules past their end date**
+  (*Temporary rule expired*);
 - a rule **change outside the maintenance window** (windows such as `mon-fri 22:00-06:00`, global or per
   firewall; the time compared is the one of the analysis that detects the change).
 

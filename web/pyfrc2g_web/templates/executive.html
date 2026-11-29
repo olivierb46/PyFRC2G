@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "macros.html" import badge, level_badge %}
+{% block title %}Executive report{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Executive report</h1>
+<div class="sub">Generated {{ r.generated }}{% if scope %} · {{ scope }}{% endif %}. Figures of the latest analysis of each firewall you can see; accepted risks left out of the findings.</div></div>
+<div class="actions"><a class="btn secondary" href="{{ url_for('main.executive_pdf', site=site or None, tag=tag or None, env=environment or None) }}">Download PDF</a>
+<button type="button" class="btn secondary" data-print>Print</button></div></div>
+{% if environments or sites %}<form class="filters-bar section" method="get">
+  {% if environments %}<label for="f-env">Environment</label><select id="f-env" name="env" data-autosubmit><option value="">All</option>{% for n in environments %}<option {{ 'selected' if n == environment }}>{{ n }}</option>{% endfor %}</select>{% endif %}
+  {% if sites %}<label for="f-site">Site</label><select id="f-site" name="site" data-autosubmit><option value="">All</option>{% for s in sites %}<option {{ 'selected' if s == site }}>{{ s }}</option>{% endfor %}</select>{% endif %}
+  <noscript><button class="btn small">Filter</button></noscript>{% if site or tag or environment %}<a class="small" href="{{ url_for('main.executive_report') }}">Clear filters</a>{% endif %}
+</form>{% endif %}
+{% set k = r.kpis %}
+{% if not k.analysed %}<div class="card empty section">No firewall analysed yet.</div>{% else %}
+<div class="grid cols-4 section">
+  <div class="card kpi"><span class="label">Average risk score</span><span class="value">{{ k.average if k.average is not none else "—" }}</span><span class="muted small">{% if k.delta is not none %}{{ "%+d"|format(k.delta) }} since {{ k.since }}{% else %}{{ k.analysed }} of {{ k.firewalls }} firewall(s) analysed{% endif %}</span></div>
+  <div class="card kpi {{ 'bad' if k.critical }}"><span class="label">Critical findings</span><span class="value">{{ k.critical }}</span><span class="muted small">{{ k.high }} high</span></div>
+  <div class="card kpi"><span class="label">Most exposed</span><span class="value small-value">{{ k.worst or "—" }}</span><span class="muted small">{{ k.findings }} findings · {{ k.rules }} rules</span></div>
+  <div class="card kpi"><span class="label">Accepted risks</span><span class="value">{{ r.accepted.active }}</span><span class="muted small">{{ r.accepted.pending }} to approve · {{ r.accepted.expired }} expired</span></div>
+</div>
+<div class="card section"><h2>Risk score over time</h2><div class="muted small">Average of the firewalls</div>{{ charts.risk_line(r.trend, 160) }}</div>
+
+<div class="grid cols-2 section">
+  <div><h2>By environment</h2><div class="table-wrap"><table><thead><tr><th>Environment</th><th class="num">Firewalls</th><th class="num">Average</th><th class="num">Worst</th><th class="num">Critical</th><th class="num">High</th></tr></thead><tbody>
+  {% for e in r.environments %}<tr><td><b>{{ e.name }}</b></td><td class="num">{{ e.firewalls }}</td><td class="num">{{ e.average if e.average is not none else "—" }}</td><td class="num">{{ e.worst if e.worst is not none else "—" }}</td><td class="num">{{ e.critical }}</td><td class="num">{{ e.high }}</td></tr>{% endfor %}</tbody></table></div></div>
+  <div><h2>By site</h2><div class="table-wrap"><table><thead><tr><th>Site</th><th class="num">Firewalls</th><th class="num">Average</th><th class="num">Worst</th><th class="num">Critical</th><th class="num">High</th></tr></thead><tbody>
+  {% for e in r.sites %}<tr><td><b>{{ e.name }}</b></td><td class="num">{{ e.firewalls }}</td><td class="num">{{ e.average if e.average is not none else "—" }}</td><td class="num">{{ e.worst if e.worst is not none else "—" }}</td><td class="num">{{ e.critical }}</td><td class="num">{{ e.high }}</td></tr>{% endfor %}</tbody></table></div></div>
+</div>
+
+<div class="section"><h2>Most exposed firewalls</h2><div class="table-wrap"><table><thead><tr><th>Firewall</th><th>Environment</th><th>Site</th><th class="num">Score</th><th>Level</th><th class="num">Critical</th><th class="num">High</th></tr></thead><tbody>
+{% for t in r.top %}<tr><td><a href="{{ url_for('main.gateway', name=t.name) }}">{{ t.name }}</a></td><td>{{ t.environment or "—" }}</td><td>{{ t.site or "—" }}</td><td class="num">{{ t.score }}</td><td>{{ level_badge(t.level) }}</td><td class="num">{{ t.critical }}</td><td class="num">{{ t.high }}</td></tr>{% endfor %}</tbody></table></div></div>
+
+<div class="grid cols-2 section">
+  <div class="card"><h2>Accepted risks by expiry</h2>
+    <table><tbody>{% for label, n in r.accepted.buckets.items() %}<tr><td>{{ label }}</td><td class="num"><b>{{ n }}</b></td></tr>{% endfor %}<tr><td>no expiry</td><td class="num"><b>{{ r.accepted.never }}</b></td></tr></tbody></table>
+    {% if r.accepted.next %}<h3 class="mt">Next expirations</h3><table><tbody>{% for n in r.accepted.next %}<tr><td class="mono">{{ n.check }}</td><td>{{ n.gateway }}</td><td class="nowrap">{{ n.expires }}</td><td class="num muted">{{ n.days }} d</td></tr>{% endfor %}</tbody></table>{% endif %}</div>
+  <div class="card"><h2>Follow-up</h2>
+    {% set s = r.remediation.stats %}
+    <table><tbody>
+    <tr><td>Remediation to do</td><td class="num"><b>{{ s.active }}</b></td></tr>
+    <tr><td>Overdue fixes</td><td class="num"><b>{{ r.remediation.overdue_total }}</b></td></tr>
+    <tr><td>Fixed</td><td class="num"><b>{{ s.counts.get("fixed", 0) }}</b>{% if s.mean_days_to_fix is not none %} <span class="muted small">({{ s.mean_days_to_fix }} d on average)</span>{% endif %}</td></tr>
+    <tr><td>Rule changes to validate</td><td class="num"><b>{{ r.changes.pending }}</b>{% if r.changes.overdue %} <span class="muted small">({{ r.changes.overdue }} overdue)</span>{% endif %}</td></tr>
+    <tr><td>Rule changes rejected (to revert)</td><td class="num"><b>{{ r.changes.rejected }}</b></td></tr>
+    <tr><td>Temporary rules past their end date</td><td class="num"><b>{{ r.temporary.expired }}</b> <span class="muted small">({{ r.temporary.soon }} ending within 14 days)</span></td></tr>
+    <tr><td>Rules to review</td><td class="num"><b>{{ r.temporary.rules_to_review }}</b></td></tr></tbody></table>
+    {% if r.remediation.overdue %}<h3 class="mt">Overdue fixes</h3><table><tbody>{% for o in r.remediation.overdue %}<tr><td class="mono">{{ o.check }}</td><td>{{ o.gateway }}</td><td>{{ o.assignee }}</td><td class="nowrap">{{ o.due }}</td></tr>{% endfor %}</tbody></table>{% endif %}</div>
+</div>
+
+<div class="card section"><h2>Compliance <span class="muted small">controls met, indicative</span></h2>
+  <table><tbody>{% for f in r.compliance %}<tr><td>{{ f.name }}</td><td class="num"><b>{{ "—" if f.score is none else f.score ~ " %" }}</b></td></tr>{% endfor %}</tbody></table></div>
+{% endif %}
+{% endblock %}

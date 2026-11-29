@@ -57,6 +57,11 @@
     });
   });
 
+  // <button data-print>: print the page (the menu and the buttons are hidden by the print style).
+  document.querySelectorAll("[data-print]").forEach(function (button) {
+    button.addEventListener("click", function () { window.print(); });
+  });
+
   // "/" focuses the global search box (unless the user is typing somewhere).
   document.addEventListener("keydown", function (event) {
     var tag = (event.target && event.target.tagName || "").toLowerCase();

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, badge %}
+{% block title %}Change review{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Change review</h1>
+<div class="sub">Every rule added, modified or removed since the previous analysis waits here until somebody <b>validates</b> it (with the change ticket) or <b>rejects</b> it (an unauthorised change to revert). The first analysis of a firewall is the starting point: nothing to validate. Pending for {{ overdue_days }} days or more, a change is overdue and reminded.</div></div></div>
+<div class="card">
+  <div class="filters-bar">
+    <span>{{ counts.pending }} to validate{% if counts.overdue %} ({{ counts.overdue }} overdue){% endif %} · {{ counts.approved }} validated · {{ counts.rejected }} rejected</span>
+    {% for key, label in statuses %}<a class="btn small {{ '' if status == key else 'secondary' }}" href="{{ url_for('main.change_review', status=key, firewall=firewall or None) }}">{{ label }}</a>{% endfor %}
+    <a class="btn small {{ '' if status == 'all' else 'secondary' }}" href="{{ url_for('main.change_review', status='all', firewall=firewall or None) }}">All</a>
+  </div>
+  {% if names|length > 1 %}<form method="get" class="inline-row mt"><input type="hidden" name="status" value="{{ status }}">
+    <label for="firewall">Firewall</label><select id="firewall" name="firewall" data-autosubmit><option value="">All</option>{% for n in names %}<option {{ 'selected' if n == firewall }}>{{ n }}</option>{% endfor %}</select><noscript><button class="btn small">Filter</button></noscript></form>{% endif %}
+</div>
+{% if items %}
+<form method="post" action="{{ url_for('main.change_review', status=status) }}" class="section">{{ csrf() }}
+<div class="table-wrap"><table id="change-table"><thead><tr><th>{% if can('analyse') %}<input type="checkbox" data-check-all="change-table" aria-label="Select all">{% endif %}</th>
+<th>Change</th><th>Firewall</th><th>#</th><th>Rule</th><th>What changed</th><th>Found</th><th>Status</th><th>Decision</th></tr></thead><tbody>
+{% for i in items %}<tr>
+<td>{% if can('analyse') and i.status == 'pending' %}<input type="checkbox" name="ids" value="{{ i.id }}" aria-label="Select change {{ i.id }}">{% endif %}</td>
+<td>{{ badge(i.change, {"ADDED": "ADDED", "MODIFIED": "MODIFIED", "REMOVED": "REMOVED"}.get(i.change, "")) }}</td>
+<td><a href="{{ url_for('main.gateway', name=i.gateway, tab='changes') }}">{{ i.gateway }}</a></td><td class="nowrap">{{ i.rule_order }}</td>
+<td class="small">{{ i.summary }}</td><td class="small">{{ i.detail or "—" }}</td>
+<td class="nowrap muted small">{{ i.created }}{% if i.age is not none and i.status == 'pending' %}<br>{{ i.age }} d ago{% endif %}</td>
+<td>{% if i.status == 'pending' %}{{ badge("overdue" if i.overdue else "to validate", "HIGH" if i.overdue else "MEDIUM") }}{% elif i.status == 'approved' %}{{ badge("validated", "ok") }}{% else %}{{ badge("rejected", "CRITICAL") }}{% endif %}</td>
+<td class="small muted">{% if i.decided_by %}{{ i.decided_by }}<br>{{ i.decided }}{% if i.ticket %}<br>ticket {{ i.ticket }}{% endif %}{% if i.comment %}<br>{{ i.comment }}{% endif %}{% else %}—{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if can('analyse') and status in ('pending', 'all') %}
+<div class="card section"><h2>Selected changes</h2>
+  <div class="grid cols-2">
+    <div><label for="ticket">Change ticket <span class="muted">(optional)</span></label><input type="text" id="ticket" name="ticket" maxlength="64" placeholder="e.g. CHG-2041"></div>
+    <div><label for="comment">Comment <span class="muted">(optional)</span></label><input type="text" id="comment" name="comment" maxlength="500"></div>
+  </div>
+  <div class="form-actions"><button class="btn" name="decision" value="approve">Validate</button>
+    <button class="btn secondary" name="decision" value="reject" title="Unauthorised change: to revert on the firewall">Reject (to revert)</button></div>
+</div>{% endif %}
+</form>
+{% else %}<div class="card empty section">{{ "No change to validate." if status == "pending" else "Nothing to show." }}</div>{% endif %}
+{% endblock %}

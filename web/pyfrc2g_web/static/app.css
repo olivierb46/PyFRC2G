@@ -28,6 +28,15 @@ code, pre, .mono { font-family: var(--mono); font-size: 12.5px; }
            display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; }
 .brand { display: flex; align-items: center; gap: 10px; color: #fff; font-weight: 700; font-size: 17px; padding: 4px 10px 18px; }
 .brand svg { width: 28px; height: 28px; }
+@media print {
+  .sidebar, .actions, .filters-bar, .noprint { display: none !important; }
+  .layout { display: block; }
+  .main { padding: 0; }
+  .card, .section { break-inside: avoid; }
+  body { background: #fff; }
+}
+.kpi .value.small-value { font-size: 20px; line-height: 1.6; word-break: break-word; }
+.nav-count { margin-left: auto; background: #d97706; color: #fff; border-radius: 10px; font-size: 11px; font-weight: 600; padding: 0 7px; line-height: 18px; }
 .side-search { padding: 0 6px 12px; }
 .side-search input { width: 100%; box-sizing: border-box; font-size: 13px; padding: 7px 10px; border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .08); color: #fff; }

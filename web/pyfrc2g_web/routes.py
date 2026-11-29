@@ -617,6 +617,81 @@ def trends():
 
 
 # ---------------------------------------------------------------------------
+# Executive report
+# ---------------------------------------------------------------------------
+
+@bp.route("/executive")
+@bp.route("/executive.pdf", endpoint="executive_pdf")
+@login_required
+def executive_report():
+    """One-page summary for managers: on screen (printable) or as a PDF; the firewalls the user may see only."""
+    from datetime import datetime
+
+    from pyfrc2g_web import executive
+
+    _, gateways, _, _, site, tag = _filtered_gateways()
+    environment = request.args.get("env", "")
+    report = executive.build(db(), gateways, include_global_exceptions=not access.is_restricted())
+    scope = " · ".join(part for part in (f"environment {environment}" if environment else "",
+                                         f"site {site}" if site else "", f"tag {tag}" if tag else "") if part)
+    if request.endpoint == "main.executive_pdf":
+        db().add_event(g.user["username"], "export", f"executive report {scope or 'all firewalls'}")
+        response = Response(executive.to_pdf(report, scope or "all firewalls"), mimetype="application/pdf")
+        response.headers["Content-Disposition"] = (
+            f'attachment; filename="pyfrc2g-executive-{datetime.now():%Y%m%d}.pdf"')
+        return response
+    return render_template("executive.html", r=report, scope=scope, site=site, tag=tag, environment=environment,
+                           environments=sorted({gw["environment"] for gw in access.visible_gateways(db())
+                                                if gw["environment"]}),
+                           sites=sorted({gw["site"] for gw in access.visible_gateways(db()) if gw["site"]}))
+
+
+# ---------------------------------------------------------------------------
+# Validation of the rule changes
+# ---------------------------------------------------------------------------
+
+@bp.route("/changes", methods=["GET", "POST"])
+@login_required
+def change_review():
+    """Rule changes found by the analyses: validate them (ticket, comment) or reject them (to revert)."""
+    from pyfrc2g_web import changereview
+
+    names = access.visible_names(db())
+    if request.method == "POST":
+        if not security.can("analyse"):
+            abort(403)
+        decision = request.form.get("decision")
+        if decision not in ("approve", "reject"):
+            abort(400)
+        ids = [int(v) for v in request.form.getlist("ids") if v.isdigit()][:500]
+        ticket = request.form.get("ticket", "").strip()[:64]
+        comment = request.form.get("comment", "").strip()[:500]
+        done = db().decide_change_reviews(ids, "approved" if decision == "approve" else "rejected",
+                                          g.user["username"], ticket, comment, gateways=names)
+        if not done:
+            flash("Select at least one pending change.", "error")
+        else:
+            for name in sorted({item["gateway"] for item in done}):
+                count = sum(1 for item in done if item["gateway"] == name)
+                db().add_event(g.user["username"], "changes validated" if decision == "approve" else "changes rejected",
+                               f"{name}: {count} rule change(s)" + (f", ticket {ticket}" if ticket else ""))
+            flash(f"{len(done)} change(s) {'validated' if decision == 'approve' else 'rejected: to revert'}.", "ok")
+        return redirect(url_for("main.change_review", status=request.args.get("status", "pending")))
+    status = request.args.get("status", "pending")
+    status = status if status in dict(changereview.STATUSES) or status == "all" else "pending"
+    firewall = request.args.get("firewall", "")
+    everything = db().change_reviews(None, names)
+    items = [i for i in everything if (status == "all" or i["status"] == status)
+             and (not firewall or i["gateway"] == firewall)]
+    for item in items:
+        item["age"] = changereview.age_days(item)
+        item["overdue"] = changereview.is_overdue(item)
+    return render_template("change_review.html", items=items, status=status, firewall=firewall,
+                           counts=changereview.counts(everything), statuses=changereview.STATUSES,
+                           names=sorted({i["gateway"] for i in everything}), overdue_days=changereview.OVERDUE_DAYS)
+
+
+# ---------------------------------------------------------------------------
 # Global search
 # ---------------------------------------------------------------------------
 
@@ -859,13 +934,18 @@ def review_rules(name):
         for field, size in (("owner", 64), ("ticket", 64), ("comment", 500)):
             value = request.form.get(field, "").strip()[:size]
             fields[field] = "" if request.form.get(f"clear_{field}") else (value or None)
+        end = _clean_due(request.form.get("expires"))
+        if end is None:
+            flash("Temporary rule: the end date must be YYYY-MM-DD.", "error")
+            return redirect(url_for("main.review_rules", name=gw["name"]))
+        fields["expires"] = "" if request.form.get("clear_expires") else (end or None)
         db().save_rule_notes(gw["name"], keys, g.user["username"], reviewed=action == "review", **fields)
         db().add_event(g.user["username"], "rules reviewed" if action == "review" else "rule notes saved",
                        f"{gw['name']}: {len(keys)} rule(s)")
         flash(f"{len(keys)} rule(s) updated.", "ok")
         return redirect(url_for("main.review_rules", name=gw["name"], status=request.args.get("status", "")))
     status = request.args.get("status", "")
-    shown = [i for i in items if not status or i["status"] == status]
+    shown = [i for i in items if not status or (i.get("temp") if status == "temporary" else i["status"] == status)]
     return render_template("review.html", gw=gw, items=shown, counts=review.counts(items), months=months,
                            status=status, total=len(items))
 
@@ -879,7 +959,7 @@ def cleanup_plan(name):
 
     gw = _gateway_or_404(name)
     data = _latest_data(gw)
-    result = cleanup.plan(data) if data else None
+    result = cleanup.plan(data, db().rule_notes(gw["name"])) if data else None
     if request.endpoint == "main.cleanup_csv":
         if result is None:
             abort(404)

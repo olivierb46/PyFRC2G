@@ -57,6 +57,13 @@ CREATE INDEX IF NOT EXISTS ciso_uploads_gateway ON ciso_uploads(gateway, id);
 CREATE TABLE IF NOT EXISTS exception_history (
     id INTEGER PRIMARY KEY, exception_id INTEGER, time TEXT, action TEXT, username TEXT, check_name TEXT,
     gateway TEXT, rule_key TEXT, owner TEXT, expires TEXT, reason_enc BLOB, detail TEXT);
+-- Rule changes found by an analysis, waiting for somebody to validate or reject them.
+CREATE TABLE IF NOT EXISTS change_reviews (
+    id INTEGER PRIMARY KEY, gateway TEXT NOT NULL, analysis_id INTEGER, change TEXT NOT NULL, rule_key TEXT,
+    rule_order TEXT, summary_enc BLOB, detail_enc BLOB, status TEXT NOT NULL DEFAULT 'pending', created TEXT,
+    decided_by TEXT, decided TEXT, ticket TEXT, comment_enc BLOB,
+    UNIQUE (gateway, analysis_id, change, rule_key));
+CREATE INDEX IF NOT EXISTS change_reviews_status ON change_reviews(status, gateway);
 CREATE INDEX IF NOT EXISTS exception_history_exception ON exception_history(exception_id, id);
 CREATE TABLE IF NOT EXISTS user_sessions (
     token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created TEXT, last_seen TEXT, address TEXT, agent TEXT);
@@ -96,6 +103,8 @@ MIGRATIONS = (("gateways", "ciso_evidence_id", "TEXT"), ("gateways", "ciso_folde
               ("exceptions", "approver", "TEXT"), ("exceptions", "decided", "TEXT"),
               # Accepted risk renewing an earlier one (id of the previous exception).
               ("exceptions", "renews", "INTEGER"),
+              # Temporary rule: date after which the rule must be removed (YYYY-MM-DD).
+              ("rule_notes", "expires", "TEXT"),
               # 1 = account disabled: it can no longer sign in, nor use a token or a session.
               ("users", "disabled", "INTEGER NOT NULL DEFAULT 0"),
               # Figures of each analysis for the trends (filled by backfill_analysis_stats for old rows).
@@ -585,8 +594,10 @@ class Database:
             notes[note["rule_key"]] = note
         return notes
 
-    def save_rule_notes(self, gateway, rule_keys, username, owner=None, ticket=None, comment=None, reviewed=False):
-        """Set the given fields (None = unchanged) on rules, and stamp today's date when `reviewed`."""
+    def save_rule_notes(self, gateway, rule_keys, username, owner=None, ticket=None, comment=None, reviewed=False,
+                        expires=None):
+        """Set the given fields (None = unchanged; "" empties) on rules, and stamp today's date when `reviewed`.
+        `expires` is the end date of a temporary rule."""
         today = now()[:10]
         with self._conn() as c:
             for key in rule_keys:
@@ -599,11 +610,72 @@ class Database:
                 if comment is not None:
                     c.execute("UPDATE rule_notes SET comment_enc=? WHERE gateway=? AND rule_key=?",
                               (self.cipher.encrypt(comment) if comment else None, gateway, key))
+                if expires is not None:
+                    c.execute("UPDATE rule_notes SET expires=? WHERE gateway=? AND rule_key=?",
+                              (expires or None, gateway, key))
                 if reviewed:
                     c.execute("UPDATE rule_notes SET reviewed=?, reviewer=? WHERE gateway=? AND rule_key=?",
                               (today, username, gateway, key))
                 c.execute("UPDATE rule_notes SET updated=?, username=? WHERE gateway=? AND rule_key=?",
                           (now(), username, gateway, key))
+
+    # ------------------------------------------------------------------ rule changes to validate
+
+    def _change_review(self, row):
+        item = dict(row)
+        for column, field in (("summary_enc", "summary"), ("detail_enc", "detail"), ("comment_enc", "comment")):
+            blob = item.pop(column)
+            item[field] = self.cipher.decrypt(blob).decode() if blob else ""
+        return item
+
+    def add_change_reviews(self, gateway, analysis_id, changes):
+        """Record the changes of an analysis as pending (one per change and rule). Return how many are new."""
+        added = 0
+        with self._conn() as c:
+            for change in changes:
+                key = (change.get("RULE ID") or "").strip() or (change.get("RULE") or "").strip()
+                cur = c.execute(
+                    "INSERT OR IGNORE INTO change_reviews (gateway, analysis_id, change, rule_key, rule_order, "
+                    "summary_enc, detail_enc, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (gateway, analysis_id, change.get("CHANGE") or "", key, str(change.get("RULE ORDER") or ""),
+                     self.cipher.encrypt(change.get("RULE") or ""),
+                     self.cipher.encrypt(change.get("DETAIL") or "") if change.get("DETAIL") else None, now()))
+                added += cur.rowcount
+        return added
+
+    def change_reviews(self, status=None, gateways=None, limit=2000):
+        """Changes to validate, newest first (a status, and/or only the given firewall names)."""
+        query, args = "SELECT * FROM change_reviews", []
+        if status:
+            query += " WHERE status=?"
+            args.append(status)
+        with self._conn() as c:
+            rows = c.execute(query + " ORDER BY id DESC LIMIT ?", (*args, limit)).fetchall()
+        items = [self._change_review(r) for r in rows]
+        return items if gateways is None else [i for i in items if i["gateway"] in set(gateways)]
+
+    def count_change_reviews(self, gateways=None, status="pending"):
+        """Number of changes in a status (only for the given firewall names when given), without decrypting."""
+        with self._conn() as c:
+            rows = c.execute("SELECT gateway, COUNT(*) FROM change_reviews WHERE status=? GROUP BY gateway",
+                             (status,)).fetchall()
+        return sum(n for name, n in rows if gateways is None or name in gateways)
+
+    def decide_change_reviews(self, ids, status, username, ticket="", comment="", gateways=None):
+        """Validate ('approved') or reject ('rejected') pending changes. Only the given firewalls when `gateways`
+        is set. Return the decided rows."""
+        done = []
+        with self._conn() as c:
+            for review_id in ids:
+                row = c.execute("SELECT * FROM change_reviews WHERE id=? AND status='pending'",
+                                (review_id,)).fetchone()
+                if row is None or (gateways is not None and row["gateway"] not in gateways):
+                    continue
+                c.execute("UPDATE change_reviews SET status=?, decided_by=?, decided=?, ticket=?, comment_enc=? "
+                          "WHERE id=?", (status, username, now(), ticket or None,
+                                         self.cipher.encrypt(comment) if comment else None, review_id))
+                done.append(self._change_review(row))
+        return done
 
     # ------------------------------------------------------------------ remediation of findings
 
@@ -813,6 +885,9 @@ class Database:
 
     def delete_gateway(self, gateway_id):
         with self._conn() as c:
+            row = c.execute("SELECT name FROM gateways WHERE id=?", (gateway_id,)).fetchone()
+            if row:  # Rule texts of the firewall go with it.
+                c.execute("DELETE FROM change_reviews WHERE gateway=?", (row["name"],))
             c.execute("DELETE FROM gateways WHERE id=?", (gateway_id,))
 
     # ------------------------------------------------------------------ analyses / artifacts

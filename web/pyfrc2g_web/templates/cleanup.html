@@ -4,10 +4,12 @@
 {% block content %}
 <div class="page-head"><div><h1>Cleanup plan · <a class="plain" href="{{ url_for('main.gateway', name=gw.name) }}">{{ gw.name }}</a></h1>
 <div class="sub">Rules that can usually be removed or tidied, and the risk score without them.</div></div>
-<div class="actions">{% if result and result["items"] %}<a class="btn secondary" href="{{ url_for('main.cleanup_csv', name=gw.name) }}">Download CSV</a>{% endif %}</div></div>
+<div class="actions">{% if result and (result["items"] or result.temporary or result.tighten["items"]) %}<a class="btn secondary" href="{{ url_for('main.cleanup_csv', name=gw.name) }}">Download CSV</a>{% endif %}</div></div>
+{% set extra = result and (result.temporary or result.tighten["items"]) %}
 {% if not result %}<div class="card empty">No analysis stored for this firewall yet.</div>
-{% elif not result["items"] %}<div class="card empty">Nothing to clean up: no unused, shadowed, redundant or disabled rule.</div>
+{% elif not result["items"] and not extra %}<div class="card empty">Nothing to clean up: no unused, shadowed, redundant or disabled rule, no expired temporary rule{% if result.tighten.available %}, no broad rule to tighten{% endif %}.</div>
 {% else %}
+{% if result["items"] %}
 <div class="card"><div class="stat-row"><span>Risk score now <b>{{ result.score }}</b></span><span>Without these findings <b>{{ result.score_after }}</b></span>
   <span>Gain <b>−{{ result.gain }}</b> point(s)</span><span>{{ result["items"]|length }} finding(s)</span></div>
   <div class="help">The gain of a category is the drop of the score if only that category disappeared; gains do not add up exactly because the LOW findings count for 10 points at most.</div></div>
@@ -15,5 +17,18 @@
 {% for grp in result.groups %}<tr><td><b>{{ grp.label }}</b> <span class="muted small">{{ grp.check }}</span></td><td>{{ grp.count }}</td><td>−{{ grp.gain }}</td><td class="small">{{ grp.advice }}</td></tr>{% endfor %}</tbody></table></div>
 <div class="section"><h2>Rules concerned</h2>
 {% call(field, value) data_table("cleanup", ["SEVERITY", "CHECK", "GATEWAY", "RULE ORDER", "RULE", "DETAIL"], result["items"]) %}{% if field == "SEVERITY" %}{{ badge(value) }}{% else %}{{ value }}{% endif %}{% endcall %}</div>
+{% endif %}
+{% if result.temporary %}
+<div class="section"><h2>Temporary rules to remove <span class="muted small">({{ result.temporary|length }})</span></h2>
+<p class="help">The end date given in the <a href="{{ url_for('main.review_rules', name=gw.name, status='temporary') }}">rule review</a> has passed: remove these rules.</p>
+{% call(field, value) data_table("temporary", ["GATEWAY", "RULE ORDER", "RULE", "end"], result.temporary) %}{{ value }}{% endcall %}</div>
+{% endif %}
+{% if result.tighten["items"] %}
+<div class="section"><h2>Broad rules to tighten <span class="muted small">({{ result.tighten["items"]|length }})</span></h2>
+<p class="help">Rules that pass a whole side and every port, with the traffic counters of the firewall. Counters give volumes, not addresses: the explicit rules come from the firewall logs.</p>
+{% call(field, value) data_table("tighten", ["GATEWAY", "RULE ORDER", "RULE", "PACKETS", "BYTES", "STATES", "LAST SEEN", "ADVICE"], result.tighten["items"]) %}{{ value }}{% endcall %}</div>
+{% elif not result.tighten.available %}
+<p class="help section">Broad rules with little traffic are listed when the analysis has rule hit counters (API firewalls with counters, iptables / nftables with <code>-c</code>).</p>
+{% endif %}
 {% endif %}
 {% endblock %}

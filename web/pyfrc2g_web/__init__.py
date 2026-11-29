@@ -132,7 +132,7 @@ def create_app(data_dir=None, start_workers=True):
     app.after_request(security.security_headers)
     app.jinja_env.globals.update(csrf_token=security.csrf_token, charts=charts, version=__version__,
                                  engine_version=engine_version, can=security.can,
-                                 is_restricted=access.is_restricted)
+                                 is_restricted=access.is_restricted, pending_changes=access.pending_changes)
     filters.register(app)
     app.register_blueprint(main_bp)
     app.register_blueprint(admin_bp)

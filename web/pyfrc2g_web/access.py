@@ -189,5 +189,15 @@ def run_visible(db, run, names=None, user=None):
     return bool(run["gateways"]) and set(run["gateways"]) <= names
 
 
+def pending_changes():
+    """Number of rule changes waiting for validation on the firewalls the user may see (menu badge)."""
+    if g.get("user") is None:
+        return 0
+    if "pending_changes" not in g:
+        db = current_app.db
+        g.pending_changes = db.count_change_reviews(None if not is_restricted() else visible_names(db))
+    return g.pending_changes
+
+
 def visible_names(db, user=None):
     return {gw["name"] for gw in visible_gateways(db, user)}
