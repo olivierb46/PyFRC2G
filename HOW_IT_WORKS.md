@@ -143,14 +143,17 @@ equipment...). From the **Audit** tab of a firewall, an administrator (or an ope
 Effect:
 
 - the finding **leaves** the list of findings, the severity counts and the **score**;
-- it is listed apart, in an **"Accepted risks"** section with its justification, owner and expiry
-  (application, PDF, HTML, Excel, `_ACCEPTED.csv`): nothing is hidden, it is filed separately;
+- it is listed apart, in an **"Accepted risks"** section (application, PDF, HTML, Excel,
+  `_ACCEPTED.csv`): nothing is hidden, it is filed separately. Each line gives the justification, the
+  owner, the expiry, **who proposed and who accepted it, when**, and the **scope** (*this firewall* or
+  *all firewalls*, so that a laboratory exception leaking into a production report is visible);
 - on the **expiry date** the finding counts again;
 - adding or removing an exception **regenerates the reports** of the firewalls concerned, so that
   they stay consistent with the application.
 
 On the command line: `pyfrc2g --backup config.xml --exceptions exceptions.yml`
-(example: `engine/examples/exceptions.example.yml`).
+(example: `engine/examples/exceptions.example.yml`; the optional `proposed_by`, `accepted_by` and
+`accepted_on` keys fill the matching report columns, the web application sets them itself).
 
 **Approval workflow (web application).** Who accepts a risk matters:
 
@@ -165,6 +168,22 @@ On the command line: `pyfrc2g --backup config.xml --exceptions exceptions.yml`
   Accepted risks page shows the days left.
 
 The engine only receives the **approved** exceptions.
+
+**Keeping the list clean and traceable.**
+
+- **History**: every proposal, approval, rejection, renewal and removal is appended to a history
+  (Accepted risks > History) with who, when, the justification and the details. The lines are never edited
+  or deleted: they stay after an accepted risk is removed.
+- **Unused acceptances**: the Accepted risks page flags an acceptance that no longer covers any finding (the
+  rule was fixed or removed, the firewall is gone), judged on the latest analysis of each firewall, and an
+  administrator removes them all in one click. An acceptance that stays on a fixed rule could otherwise cover
+  a different future finding by chance.
+- **Renewal**: *Renew* creates a new acceptance (same check, rule, firewall, owner and justification) with a
+  new expiry date, linked to the previous one in the history. It follows the approval rules of a new
+  acceptance (an operator proposes, four eyes if enabled).
+- **Expiry**: the day an acceptance expires the application records an *accepted risk expired* event (SIEM),
+  refreshes the stored analyses (the findings count again at once on the dashboard) and regenerates the
+  reports, without waiting for the next scheduled analysis.
 
 ## 8. The zone matrix
 
@@ -217,8 +236,9 @@ The **Compare** page puts side by side:
 - or **two analyses of the same firewall** (before / after a change), with the *compare with the
   previous one* link of the history.
 
-Result: the rules and NAT rules present only in A, only in B, or different, and the findings that
-differ, with both scores.
+Result: the rules and NAT rules present only in A, only in B, or different, the findings that differ
+and the **accepted risks** accepted on one side only, with both scores. *Swap A and B* reverses the
+comparison; the firewall page offers *Compare with the previous analysis* in one click.
 
 ## 12. The reports
 
@@ -245,7 +265,8 @@ The **metadata** of every report gives the integrity proof: the SHA-256 fingerpr
 
 | Page | What it is for |
 |------|----------------|
-| **Dashboard** | One firewall = one card (score, trend, rules, findings). Filters by site and tag. Excel and PDF export of all the firewalls shown. |
+| **Dashboard** | One firewall = one card (score, trend, rules, findings). Filters by environment, site and tag; a table of the figures per environment (production, pre-production, staging, laboratory) tells production from laboratory. Excel and PDF export of all the firewalls shown. |
+| **Search** | The box at the top of the menu (key `/`): finds the **pages** of the application you may open (type `users`, `compare`, `backup`...), and every word must appear in a rule, NAT rule, finding, accepted finding, alias or object, accepted risk or remediation item of the latest analyses, or in a firewall name, site, tag or owner. Only the firewalls you may see are searched. |
 | **Firewall page** | Overview, rules, audit (and acceptance of a finding), changes, NAT, matrix, usage, graphs, reports, history. |
 | **Configuration files** | Upload a file (with name, site and CISO ids if you want); every firewall coming from a file has its own **Settings** page. |
 | **Compare** | Comparison of two firewalls or two analyses. |
@@ -341,7 +362,7 @@ Lists, ranges, steps (`*/2`), names (`mon`, `jan`) and `@daily`, `@weekly`, `@mo
 sent at most once an hour. The page shows the next run of each schedule.
 
 Safeguards: TLS with certificate verification for mail; webhook URLs in `https://` only, Slack / Teams URLs
-restricted to the vendors' domains, no webhook towards private or local addresses (SSRF), no redirect followed;
+restricted to the vendors' domains, no webhook towards private or local addresses (SSRF: the name is resolved once, checked, and the connection goes to that very address, so a DNS answer that changes in between is of no use), no redirect followed;
 recipients can be restricted to given domains (`PYFRC2G_MAIL_ALLOWED_DOMAINS`). URLs, secrets and recipients
 are encrypted in the database; each delivery (or failure) is in the event log.
 
@@ -412,7 +433,15 @@ and in Administration > CISO Assistant. The token is encrypted and never display
 - **Failed sign-ins** are counted for each user name and address: a few lock that pair for a while (longer each time it comes back), an address failing on many names is locked as a whole, and a flood of failures on one account raises an alert without locking the real user out. An administrator can unlock a user. With Redis (`PYFRC2G_REDIS_URL`) the counters are
   shared by all instances, and so are the sessions with single sign-on.
 - The number of analyses kept per firewall is limited (retention); the oldest ones, with their
-  reports, are deleted.
+  reports, are deleted. The stored configuration files are limited too (`PYFRC2G_UPLOAD_QUOTA_MB`, 500 MB by
+  default); a file that no firewall refers to any more is deleted after a day.
+- **Account review**: an account that has not signed in for `PYFRC2G_INACTIVE_DAYS` days (90) is flagged on
+  the Users page, which disables all of them in one click. A disabled account keeps its data but can no
+  longer sign in, nor use a session, an SSO login or an API token (its tokens are deleted); an administrator
+  can enable it again. Nobody can disable their own account nor the last enabled administrator.
+- **Supply chain**: the Docker image installs the packages from a lock file (`web/requirements.txt`) that pins
+  every package to an exact version and hash; `pip-audit` checks it for known vulnerabilities (commands in the
+  header of `web/requirements.in`). The web container has a memory limit (`PYFRC2G_WEB_MEM_LIMIT`).
 
 ## 16. Limits
 

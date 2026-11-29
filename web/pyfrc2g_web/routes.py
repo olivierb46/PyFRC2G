@@ -92,7 +92,7 @@ def login_mfa():
         session.pop("mfa", None)
         return redirect(url_for("main.login"))
     user = db().user(user_id=pending["uid"])
-    if user is None:  # Deleted between the two steps.
+    if user is None or user.get("disabled"):  # Deleted or disabled between the two steps.
         session.pop("mfa", None)
         return redirect(url_for("main.login"))
     error = None
@@ -180,6 +180,9 @@ def _filtered_gateways():
     sites = sorted({gw["site"] for gw in gateways if gw["site"]})
     tags = sorted({tag for gw in gateways for tag in gw["tags"]})
     site, tag = request.args.get("site", ""), request.args.get("tag", "")
+    environment = request.args.get("env", "")
+    if environment:
+        gateways = [gw for gw in gateways if gw["environment"] == environment]
     if site:
         gateways = [gw for gw in gateways if gw["site"] == site]
     if tag:
@@ -187,10 +190,31 @@ def _filtered_gateways():
     return firewalls, gateways, sites, tags, site, tag
 
 
+def _by_environment(gateways):
+    """Figures per environment (production, lab...) of the gateways shown; empty when none has an environment."""
+    groups = {}
+    for gw in gateways:
+        groups.setdefault(gw["environment"] or "not set", []).append(gw)
+    if set(groups) <= {"not set"}:
+        return []
+    order = {name: i for i, name in enumerate(("production", "pre-production", "staging", "lab", "not set"))}
+    rows = []
+    for name, items in sorted(groups.items(), key=lambda kv: order.get(kv[0], 99)):
+        scores = [gw["score"] for gw in items if gw["score"] is not None]
+        rows.append({"name": name, "firewalls": len(items), "rules": sum(gw["rules"] or 0 for gw in items),
+                     "findings": sum(gw["findings"] or 0 for gw in items),
+                     "critical": sum(gw["critical"] or 0 for gw in items),
+                     "average": round(sum(scores) / len(scores)) if scores else None,
+                     "worst": max(scores) if scores else None})
+    return rows
+
+
 @bp.route("/")
 @login_required
 def dashboard():
     firewalls, gateways, sites, tags, site, tag = _filtered_gateways()
+    environments = sorted({gw["environment"] for gw in access.visible_gateways(db()) if gw["environment"]})
+    by_environment = _by_environment(gateways)
     for gw in gateways:
         gw["history"] = db().score_history(gw["id"])
     runs = _visible_runs(8)
@@ -206,7 +230,8 @@ def dashboard():
     }
     return render_template("dashboard.html", gateways=gateways, runs=runs, kpis=kpis, next_run=next_run,
                            schedule=db().settings().get("schedule"), sites=sites, tags=tags,
-                           site=site, tag=tag)
+                           site=site, tag=tag, environments=environments, environment=request.args.get("env", ""),
+                           by_environment=by_environment)
 
 
 # ---------------------------------------------------------------------------
@@ -499,6 +524,13 @@ def uploads():
         if problem:
             flash(problem, "error")
             return redirect(url_for("main.uploads"))
+        db().prune_uploads()  # Files replaced by a newer upload of the same firewall free their space first.
+        count, used = db().upload_usage()
+        quota = current_app.config.get("UPLOAD_QUOTA_MB", 0) * 1024 * 1024
+        if quota and used + len(content) > quota:
+            flash(f"Storage quota reached: {used // 1048576} of {quota // 1048576} MB used by {count} file(s). "
+                  "Delete a firewall's data or raise PYFRC2G_UPLOAD_QUOTA_MB.", "error")
+            return redirect(url_for("main.uploads"))
         upload_id = db().add_upload(g.user["id"], filename, fmt, content)
         db().add_event(g.user["username"], "upload", f"{filename} ({len(content)} bytes)"
                        + (f", extracted from {file.filename}" if filename != file.filename else ""))
@@ -512,7 +544,9 @@ def uploads():
     if access.is_restricted():
         allowed = {gw["upload_id"] for gw in access.visible_gateways(db()) if gw.get("upload_id")}
         items = [u for u in items if u["id"] in allowed]
-    return render_template("uploads.html", uploads=items, formats=FORMATS,
+    count, used = db().upload_usage()
+    return render_template("uploads.html", uploads=items, formats=FORMATS, usage=(count, used),
+                           quota=current_app.config.get("UPLOAD_QUOTA_MB", 0),
                            sites=sorted(settings.get("ciso_site_folders") or {}), ciso=ciso.configured(settings))
 
 
@@ -583,6 +617,28 @@ def trends():
 
 
 # ---------------------------------------------------------------------------
+# Global search
+# ---------------------------------------------------------------------------
+
+@bp.route("/search")
+@login_required
+def search_page():
+    """Search the firewalls, rules, NAT, findings, aliases, accepted risks and remediation items the user may see."""
+    from pyfrc2g_web import search
+
+    query = request.args.get("q", "").strip()[:search.MAX_QUERY]
+    sections, info = None, {"searched": 0, "skipped": []}
+    if query:
+        sections, info = search.run(db(), access.visible_gateways(db()), query,
+                                    allow_exceptions=security.can("audit") and not access.is_restricted())
+        sections["pages"] = {"total": 0, "hits": search.pages(
+            query, lambda need: security.can(need) and (need != "audit" or not access.is_restricted()))}
+        sections["pages"]["total"] = len(sections["pages"]["hits"])
+    return render_template("search.html", query=query, sections=sections, labels=dict(search.SECTIONS), info=info,
+                           total=sum(s["total"] for s in sections.values()) if sections else 0)
+
+
+# ---------------------------------------------------------------------------
 # Comparison of two analyses
 # ---------------------------------------------------------------------------
 
@@ -626,10 +682,14 @@ def compare():
         keys_a, keys_b = _finding_keys(a), _finding_keys(b)
         findings = [dict(f, DIFFERENCE="ONLY IN A") for k, f in keys_a.items() if k not in keys_b] + \
                    [dict(f, DIFFERENCE="ONLY IN B") for k, f in keys_b.items() if k not in keys_a]
+        accepted_a = {(f["CHECK"], f["RULE"]): f for f in a.get("accepted") or []}
+        accepted_b = {(f["CHECK"], f["RULE"]): f for f in b.get("accepted") or []}
+        accepted_diff = [dict(f, DIFFERENCE="ONLY IN A") for k, f in accepted_a.items() if k not in accepted_b] + \
+                        [dict(f, DIFFERENCE="ONLY IN B") for k, f in accepted_b.items() if k not in accepted_a]
         counts = {}
         for item in diff:
             counts[item["DIFFERENCE"]] = counts.get(item["DIFFERENCE"], 0) + 1
-        result = {"a": a, "b": b, "diff": diff, "findings": findings, "counts": counts,
+        result = {"a": a, "b": b, "diff": diff, "findings": findings, "counts": counts, "accepted": accepted_diff,
                   "label_a": f"{gw_a['name']} #{analysis_a['id']}", "label_b": f"{gw_b['name']} #{analysis_b['id']}"}
     return render_template("compare.html", choices=choices, result=result,
                            a=f"{gw_a['name']}|{analysis_a['id']}" if analysis_a else request.args.get("a", ""),

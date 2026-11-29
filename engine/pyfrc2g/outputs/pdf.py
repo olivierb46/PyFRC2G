@@ -33,7 +33,7 @@ class RunReport:
         self.fingerprint = fingerprint
         self.source_fingerprint = source_fingerprint
         self.audit = audit or []
-        self.accepted = accepted or []  # Findings accepted by an exception (REASON, OWNER, EXPIRES).
+        self.accepted = accepted or []  # Findings accepted by an exception (reason, owner, expiry, who accepted it).
         self.changes = changes  # None = no previous snapshot to compare with.
         self.nat = nat or []
         self.interfaces_filter = interfaces_filter
@@ -258,7 +258,7 @@ def write_accepted_pdf(report, path):
         return None
     return _section_pdf(path, "Accepted risks (left out of the audit findings and of the risk score)",
                         ACCEPTED_FIELDNAMES, report.accepted,
-                        [0.06, 0.1, 0.09, 0.045, 0.06, 0.2, 0.15, 0.15, 0.08, 0.065],
+                        [0.05, 0.08, 0.07, 0.035, 0.045, 0.11, 0.11, 0.12, 0.07, 0.06, 0.06, 0.06, 0.07, 0.06],
                         "SEVERITY", SEVERITY_COLORS)
 
 

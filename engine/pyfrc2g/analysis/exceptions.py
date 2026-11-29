@@ -10,9 +10,13 @@ Example (exceptions.yml):
         reason: Legacy VPN, replaced in Q3
         owner: network team           # optional
         expires: 2026-12-31           # optional (YYYY-MM-DD); after that the finding counts again
+        proposed_by: alice            # optional: who asked for the acceptance
+        accepted_by: bob              # optional: who approved it
+        accepted_on: 2026-06-01       # optional: when (YYYY-MM-DD)
 
 An accepted finding is left out of the audit findings, the severity counts and the risk score.
-Reports list it apart, with its justification (Accepted risks).
+Reports list it apart (Accepted risks) with its justification, owner, expiry, who proposed and
+accepted it, when, and whether it covers this firewall only or all of them.
 """
 
 import json
@@ -21,7 +25,8 @@ from datetime import date
 
 from pyfrc2g.analysis.audit import AUDIT_FIELDNAMES
 
-ACCEPTED_FIELDNAMES = AUDIT_FIELDNAMES + ["REASON", "OWNER", "EXPIRES"]
+ACCEPTED_FIELDNAMES = AUDIT_FIELDNAMES + ["REASON", "OWNER", "EXPIRES", "PROPOSED BY", "ACCEPTED BY", "ACCEPTED ON",
+                                          "SCOPE"]
 
 
 class ExceptionsError(ValueError):
@@ -49,7 +54,7 @@ def matches(exception, finding, gateway):
 
 
 def split(findings, exceptions, gateway, today=None):
-    """Return (active findings, accepted findings with REASON / OWNER / EXPIRES) for a firewall."""
+    """Return (active findings, accepted findings with the ACCEPTED_FIELDNAMES details) for a firewall."""
     active, accepted = [], []
     for finding in findings:
         exception = next((e for e in exceptions if is_active(e, today) and matches(e, finding, gateway)), None)
@@ -57,7 +62,11 @@ def split(findings, exceptions, gateway, today=None):
             active.append(finding)
         else:
             accepted.append(dict(finding, REASON=exception.get("reason") or "", OWNER=exception.get("owner") or "",
-                                 EXPIRES=str(exception.get("expires") or "")))
+                                 EXPIRES=str(exception.get("expires") or ""),
+                                 **{"PROPOSED BY": exception.get("proposed_by") or "",
+                                    "ACCEPTED BY": exception.get("accepted_by") or "",
+                                    "ACCEPTED ON": str(exception.get("accepted_on") or "")[:10],
+                                    "SCOPE": "this firewall" if exception.get("gateway") else "all firewalls"}))
     return active, accepted
 
 
@@ -88,7 +97,10 @@ def parse_exceptions(text):
             raise ExceptionsError(f"exception {number}: 'expires' must be YYYY-MM-DD") from e
         result.append({"check": str(item["check"]).strip(), "rule": str(item.get("rule") or "").strip(),
                        "gateway": str(item.get("gateway") or "").strip(), "reason": str(item["reason"]).strip(),
-                       "owner": str(item.get("owner") or "").strip(), "expires": expires})
+                       "owner": str(item.get("owner") or "").strip(), "expires": expires,
+                       "proposed_by": str(item.get("proposed_by") or "").strip(),
+                       "accepted_by": str(item.get("accepted_by") or "").strip(),
+                       "accepted_on": str(item.get("accepted_on") or "").strip()[:10]})
     return result
 
 

@@ -57,6 +57,15 @@
     });
   });
 
+  // "/" focuses the global search box (unless the user is typing somewhere).
+  document.addEventListener("keydown", function (event) {
+    var tag = (event.target && event.target.tagName || "").toLowerCase();
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (tag === "input" || tag === "textarea" || tag === "select" || (event.target && event.target.isContentEditable)) return;
+    var box = document.getElementById("global-search");
+    if (box) { event.preventDefault(); box.focus(); box.select(); }
+  });
+
   // <form data-confirm="message">: ask before destructive actions.
   document.querySelectorAll("form[data-confirm]").forEach(function (form) {
     form.addEventListener("submit", function (event) {

@@ -53,6 +53,11 @@ CREATE TABLE IF NOT EXISTS exceptions (
     id INTEGER PRIMARY KEY, gateway TEXT, check_name TEXT NOT NULL, rule_key TEXT, reason_enc BLOB,
     owner TEXT, expires TEXT, created TEXT, username TEXT);
 CREATE INDEX IF NOT EXISTS ciso_uploads_gateway ON ciso_uploads(gateway, id);
+-- Append-only trail of the decisions on accepted risks (kept after an exception is removed).
+CREATE TABLE IF NOT EXISTS exception_history (
+    id INTEGER PRIMARY KEY, exception_id INTEGER, time TEXT, action TEXT, username TEXT, check_name TEXT,
+    gateway TEXT, rule_key TEXT, owner TEXT, expires TEXT, reason_enc BLOB, detail TEXT);
+CREATE INDEX IF NOT EXISTS exception_history_exception ON exception_history(exception_id, id);
 CREATE TABLE IF NOT EXISTS user_sessions (
     token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created TEXT, last_seen TEXT, address TEXT, agent TEXT);
 CREATE INDEX IF NOT EXISTS user_sessions_user ON user_sessions(user_id);
@@ -89,6 +94,10 @@ MIGRATIONS = (("gateways", "ciso_evidence_id", "TEXT"), ("gateways", "ciso_folde
               # Accepted risks: approval workflow (existing rows stay approved).
               ("exceptions", "status", "TEXT NOT NULL DEFAULT 'approved'"),
               ("exceptions", "approver", "TEXT"), ("exceptions", "decided", "TEXT"),
+              # Accepted risk renewing an earlier one (id of the previous exception).
+              ("exceptions", "renews", "INTEGER"),
+              # 1 = account disabled: it can no longer sign in, nor use a token or a session.
+              ("users", "disabled", "INTEGER NOT NULL DEFAULT 0"),
               # Figures of each analysis for the trends (filled by backfill_analysis_stats for old rows).
               ("analyses", "rules", "INTEGER"), ("analyses", "findings", "INTEGER"),
               ("analyses", "critical", "INTEGER"), ("analyses", "high", "INTEGER"),
@@ -285,9 +294,16 @@ class Database:
 
     def users(self):
         with self._conn() as c:
-            return [dict(r) for r in c.execute("SELECT id, username, role, scope, created, last_login, totp_enabled "
-                                               "FROM users "
-                                               "ORDER BY username")]
+            return [dict(r) for r in c.execute("SELECT id, username, role, scope, created, last_login, totp_enabled, "
+                                               "disabled FROM users ORDER BY username")]
+
+    def set_user_disabled(self, user_id, disabled):
+        """Disable (or enable) an account; a disabled one loses its sessions and API tokens."""
+        with self._conn() as c:
+            c.execute("UPDATE users SET disabled=? WHERE id=?", (int(bool(disabled)), user_id))
+            if disabled:
+                c.execute("DELETE FROM user_sessions WHERE user_id=?", (user_id,))
+                c.execute("DELETE FROM api_tokens WHERE user_id=?", (user_id,))
 
     def create_user(self, username, password_hash, role, must_change=False):
         with self._conn() as c:
@@ -694,6 +710,20 @@ class Database:
         row["content"] = self.cipher.decrypt(row.pop("content_enc"))
         return row
 
+    def upload_usage(self):
+        """(number of stored configuration files, bytes)."""
+        with self._conn() as c:
+            row = c.execute("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM uploads").fetchone()
+        return row[0], row[1]
+
+    def prune_uploads(self, days=1):
+        """Delete the files no firewall refers to any more (replaced by a newer upload of the same name)."""
+        limit = datetime.fromtimestamp(time.time() - days * 86400).strftime("%Y-%m-%d %H:%M:%S")
+        with self._conn() as c:
+            cur = c.execute("DELETE FROM uploads WHERE created < ? AND id NOT IN "
+                            "(SELECT upload_id FROM gateways WHERE upload_id IS NOT NULL)", (limit,))
+            return cur.rowcount
+
     def uploads(self, limit=100):
         with self._conn() as c:
             rows = [dict(r) for r in c.execute(
@@ -888,24 +918,57 @@ class Database:
             row["reason"] = self.cipher.decrypt_json(row.pop("reason_enc"), "") if row.get("reason_enc") else ""
         return rows
 
-    def add_exception(self, gateway, check, rule_key, reason, owner, expires, username, approver=None):
+    def _exception_trail(self, c, action, username, exception, detail=""):
+        """Append a line to the history of the accepted risks (inside the caller's transaction)."""
+        c.execute("INSERT INTO exception_history (exception_id, time, action, username, check_name, gateway, "
+                  "rule_key, owner, expires, reason_enc, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  (exception["id"], now(), action, username, exception["check_name"], exception.get("gateway"),
+                   exception.get("rule_key"), exception.get("owner"), exception.get("expires"),
+                   exception.get("reason_enc"), detail))
+
+    def add_exception(self, gateway, check, rule_key, reason, owner, expires, username, approver=None, renews=None):
         """Accepted risk. With an approver it is approved at once, otherwise it waits for a decision."""
         with self._conn() as c:
             cur = c.execute("INSERT INTO exceptions (gateway, check_name, rule_key, reason_enc, owner, expires, "
-                            "created, username, status, approver, decided) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            "created, username, status, approver, decided, renews) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             (gateway or None, check, rule_key or None, self.cipher.encrypt_json(reason),
                              owner, expires or None, now(), username, "approved" if approver else "pending",
-                             approver, now() if approver else None))
+                             approver, now() if approver else None, renews))
+            row = dict(c.execute("SELECT * FROM exceptions WHERE id=?", (cur.lastrowid,)).fetchone())
+            what = "renewed" if renews else ("accepted" if approver else "proposed")
+            self._exception_trail(c, what, username, row,
+                                  (f"renews #{renews}; " if renews else "") + (f"approved by {approver}" if approver
+                                                                                 else "waiting for approval"))
             return cur.lastrowid
 
     def decide_exception(self, exception_id, approve, approver):
         with self._conn() as c:
-            c.execute("UPDATE exceptions SET status=?, approver=?, decided=? WHERE id=? AND status='pending'",
-                      ("approved" if approve else "rejected", approver, now(), exception_id))
+            cur = c.execute("UPDATE exceptions SET status=?, approver=?, decided=? WHERE id=? AND status='pending'",
+                            ("approved" if approve else "rejected", approver, now(), exception_id))
+            row = c.execute("SELECT * FROM exceptions WHERE id=?", (exception_id,)).fetchone()
+            if cur.rowcount and row:
+                self._exception_trail(c, "approved" if approve else "rejected", approver, dict(row),
+                                      f"proposed by {row['username']}")
 
-    def delete_exception(self, exception_id):
+    def delete_exception(self, exception_id, username="-", detail="removed"):
         with self._conn() as c:
+            row = c.execute("SELECT * FROM exceptions WHERE id=?", (exception_id,)).fetchone()
+            if row:
+                self._exception_trail(c, "removed", username, dict(row), detail)
             c.execute("DELETE FROM exceptions WHERE id=?", (exception_id,))
+
+    def exception_history(self, exception_id=None, limit=1000):
+        """History lines, newest first (all of them, or those of one exception and the ones it renewed)."""
+        query, args = "SELECT * FROM exception_history", ()
+        if exception_id is not None:
+            query += " WHERE exception_id=?"
+            args = (exception_id,)
+        with self._conn() as c:
+            rows = [dict(r) for r in c.execute(query + " ORDER BY id DESC LIMIT ?", (*args, limit))]
+        for row in rows:
+            row["reason"] = self.cipher.decrypt_json(row.pop("reason_enc"), "") if row.get("reason_enc") else ""
+        return rows
 
     def prune_analyses(self, gateway_id, keep):
         """Keep the `keep` most recent analyses of a gateway (artifacts are deleted in cascade)."""

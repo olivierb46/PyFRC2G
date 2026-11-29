@@ -26,6 +26,7 @@ validated, subjects are cleaned); the content of the alerts is *minimal* (counts
 asks for the details; everything sent or failed is written to the event log (without the URL).
 """
 
+import contextlib
 import functools
 import hashlib
 import hmac
@@ -149,16 +150,50 @@ def parse_recipients(text, cfg):
 
 
 def _check_host(host, allow_private):
-    """Refuse a host resolving to a non-public address (SSRF)."""
+    """Refuse a host resolving to a non-public address (SSRF). Return the checked addresses."""
     try:
         infos = socket.getaddrinfo(host, None)
     except OSError as e:
         raise NotifyError(f"Cannot resolve {host}.") from e
+    addresses = []
     for info in infos:
-        ip = ipaddress.ip_address(info[4][0].split("%")[0])
-        if not ip.is_global and not allow_private:
+        address = info[4][0].split("%")[0]
+        if not ipaddress.ip_address(address).is_global and not allow_private:
             raise NotifyError(f"{host} points to a private or local address (PYFRC2G_NOTIFY_ALLOW_PRIVATE=1 to "
                               "allow it).")
+        addresses.append(address)
+    return addresses
+
+
+_pinned = threading.local()
+
+
+def _install_pinning():
+    """Make urllib3 connect to the address checked by pinned_host() instead of resolving the name again."""
+    from urllib3.util import connection
+
+    if getattr(connection.create_connection, "pinned", False):
+        return
+    original = connection.create_connection
+
+    def create_connection(address, *args, **kwargs):
+        host, port = address
+        return original((getattr(_pinned, "map", {}).get(host, host), port), *args, **kwargs)
+
+    create_connection.pinned = True
+    connection.create_connection = create_connection
+
+
+@contextlib.contextmanager
+def pinned_host(host, address):
+    """Inside the block, connections to `host` go to `address` (the name is still used for TLS and Host)."""
+    _install_pinning()
+    previous = getattr(_pinned, "map", {})
+    _pinned.map = dict(previous, **{host: address})
+    try:
+        yield
+    finally:
+        _pinned.map = previous
 
 
 def check_url(kind, url, cfg):
@@ -342,15 +377,18 @@ def post_webhook(cfg, channel, payload):
     """POST the payload to the channel URL (HMAC-signed for generic webhooks); no redirect is followed."""
     import requests
 
-    # Checked again: DNS may have changed since the channel was saved.
-    _check_host(urlparse(channel["target"]).hostname or "", cfg["allow_private"])
+    # Checked again (DNS may have changed since the channel was saved), then the connection goes to the very
+    # address that was checked: a second resolution could answer differently (DNS rebinding).
+    host = urlparse(channel["target"]).hostname or ""
+    address = _check_host(host, cfg["allow_private"])[0]
     body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
     headers = {"Content-Type": "application/json", "User-Agent": "pyfrc2g-web"}
     if channel["kind"] == "webhook" and channel.get("secret"):
         headers["X-PyFRC2G-Signature"] = "sha256=" + hmac.new(channel["secret"].encode(), body,
                                                               hashlib.sha256).hexdigest()
-    requests.post(channel["target"], data=body, headers=headers, timeout=10,
-                  allow_redirects=False).raise_for_status()
+    with pinned_host(host, address):
+        requests.post(channel["target"], data=body, headers=headers, timeout=10,
+                      allow_redirects=False).raise_for_status()
 
 
 def deliver(cfg, channel, job):

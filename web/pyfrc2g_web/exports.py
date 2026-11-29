@@ -13,7 +13,8 @@ SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 SUMMARY_HEADER = ["Firewall", "Type", "Source", "Site", "Owner", "Tags", "Last analysis", "Risk score", "Level",
                   "Rules", "Critical", "High", "Medium", "Low", "Accepted risks", "Changes"]
 FINDING_HEADER = ["Firewall", "Site", "Severity", "Check", "Interface", "Rule order", "Rule", "Detail"]
-ACCEPTED_HEADER = ["Firewall", "Site", "Severity", "Check", "Rule", "Reason", "Owner", "Expires"]
+ACCEPTED_HEADER = ["Firewall", "Site", "Severity", "Check", "Rule", "Reason", "Owner", "Expires",
+                   "Proposed by", "Accepted by", "Accepted on", "Scope"]
 CHANGE_HEADER = ["Firewall", "Site", "Change", "Interface", "Rule order", "Rule", "Detail"]
 LEVEL_COLORS = {"CRITICAL": "C0392B", "HIGH": "E67E22", "MODERATE": "F1C40F", "LOW": "27AE60"}
 
@@ -45,7 +46,8 @@ def _accepted(items):
         gw = item["gateway"]
         for f in (item["data"] or {}).get("accepted") or []:
             rows.append([gw["name"], gw.get("site") or "", f.get("SEVERITY"), f.get("CHECK"), f.get("RULE"),
-                         f.get("REASON"), f.get("OWNER"), f.get("EXPIRES") or "never"])
+                         f.get("REASON"), f.get("OWNER"), f.get("EXPIRES") or "never", f.get("PROPOSED BY"),
+                         f.get("ACCEPTED BY"), f.get("ACCEPTED ON"), f.get("SCOPE")])
     return rows
 
 
@@ -154,7 +156,7 @@ def _pdf(items, scope):
     if accepted:
         story += [Spacer(1, 5 * mm), Paragraph(f"Accepted risks ({len(accepted)})", styles["Heading2"]),
                   table(ACCEPTED_HEADER[:1] + ACCEPTED_HEADER[2:], [r[:1] + r[2:] for r in accepted[:60]],
-                        [34, 18, 36, 60, 70, 22, 22])]
+                        [28, 16, 28, 40, 45, 20, 18, 20, 20, 20, 22])]
     out = io.BytesIO()
     SimpleDocTemplate(out, pagesize=landscape(A4), leftMargin=10 * mm, rightMargin=10 * mm, topMargin=10 * mm,
                       bottomMargin=10 * mm, title=f"PyFRC2G report: {scope}").build(story)

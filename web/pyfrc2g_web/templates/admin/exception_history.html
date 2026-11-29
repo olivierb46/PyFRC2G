@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Accepted risks history{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Accepted risks history</h1>
+<div class="sub">Every proposal, approval, rejection, renewal and removal, newest first. The lines are never edited or deleted, and stay after an accepted risk is removed.</div></div>
+<div class="actions"><a class="btn secondary" href="{{ url_for('admin.exceptions') }}">Accepted risks</a></div></div>
+{% if lines %}
+<div class="table-wrap"><table><thead><tr><th>Time</th><th>Action</th><th>By</th><th>Risk</th><th>Check</th><th>Firewall</th><th>Rule</th><th>Reason</th><th>Owner</th><th>Expires</th><th>Detail</th></tr></thead><tbody>
+{% for h in lines %}<tr>
+<td class="nowrap muted small">{{ h.time }}</td><td><b>{{ h.action }}</b></td><td>{{ h.username }}</td><td class="muted">#{{ h.exception_id }}</td>
+<td class="mono">{{ h.check_name }}</td><td>{{ h.gateway or "all firewalls" }}</td><td class="small">{{ h.rule_key or "every rule" }}</td>
+<td>{{ h.reason }}</td><td>{{ h.owner or "—" }}</td><td class="nowrap">{{ h.expires or "never" }}</td><td class="muted small">{{ h.detail }}</td>
+</tr>{% endfor %}</tbody></table></div>
+{% else %}<div class="card empty">No history yet.</div>{% endif %}
+{% endblock %}

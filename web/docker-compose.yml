@@ -31,6 +31,7 @@ services:
     security_opt:
       - no-new-privileges:true
     pids_limit: 256
+    mem_limit: ${PYFRC2G_WEB_MEM_LIMIT:-1g}  # An analysis of a very large configuration cannot starve the host.
     networks: [default, sessions]
     depends_on:
       redis:

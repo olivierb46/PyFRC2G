@@ -24,7 +24,7 @@ from flask import (
     url_for,
 )
 
-from pyfrc2g_web import access, csvsafe, security
+from pyfrc2g_web import access, accounts, csvsafe, security
 from pyfrc2g_web.fwopts import ports
 from pyfrc2g_web.security import admin_required, permission_required
 
@@ -374,8 +374,29 @@ def users():
         u["restricted"] = u["role"] != "admin" and bool(u["scope"])
         u["sessions"] = len(db().sessions(u["id"]))
         u["failed"] = failed.get(u["username"].lower(), 0)
-    return render_template("admin/users.html", users=users_list, roles=security.ROLES, role_help=security.ROLE_HELP,
+        u["idle"] = accounts.idle_days(u)
+    days = current_app.config.get("INACTIVE_DAYS", 0)
+    idle = {u["id"]: n for u, n in accounts.inactive(users_list, days)}
+    disablable = sum(1 for u in users_list if u["id"] in idle
+                     and accounts.can_disable(u, users_list, g.user["id"]) is None)
+    return render_template("admin/users.html", users=users_list, idle=idle, inactive_days=days, disablable=disablable,
+                           roles=security.ROLES, role_help=security.ROLE_HELP,
                            group_scopes=access.group_scopes_text(db().settings().get("group_scopes")))
+
+
+@bp.route("/users/disable-inactive", methods=["POST"])
+@admin_required
+def disable_inactive():
+    """Account review: disable every enabled account idle for INACTIVE_DAYS days or more (never your own)."""
+    days = current_app.config.get("INACTIVE_DAYS", 0)
+    count = 0
+    for user, _ in accounts.inactive(db().users(), days):
+        if accounts.can_disable(user, db().users(), g.user["id"]) is None:
+            db().set_user_disabled(user["id"], True)
+            db().add_event(g.user["username"], "user disabled", f"{user['username']} (inactive)")
+            count += 1
+    flash(f"{count} inactive account(s) disabled." if count else "No inactive account to disable.", "ok")
+    return redirect(url_for("admin.users"))
 
 
 @bp.route("/users/group-scopes", methods=["POST"])
@@ -429,6 +450,15 @@ def update_user(user_id):
             db().update_user(user_id, scope=scope)
             db().add_event(g.user["username"], "scope changed", f"{user['username']}: {access.describe(scope)}")
             flash(f"Scope of {user['username']}: {access.describe(scope)}.", "ok")
+    elif action in ("disable", "enable"):
+        reason = accounts.can_disable(user, db().users(), g.user["id"]) if action == "disable" else None
+        if reason:
+            flash(reason, "error")
+        else:
+            db().set_user_disabled(user_id, action == "disable")
+            db().add_event(g.user["username"], f"user {action}d", user["username"])
+            flash(f"{user['username']} {action}d" + (": sessions and API tokens revoked." if action == "disable"
+                                                     else "."), "ok")
     elif action == "unlock":
         addresses = current_app.guard.unlock(user["username"])
         db().add_event(g.user["username"], "sign-in unlocked", f"{user['username']} ({addresses} address(es))")
@@ -854,8 +884,79 @@ def exceptions():
     items = db().exceptions()
     days = current_app.config.get("RISK_REMINDER_DAYS", 14)
     soon = {e["id"]: left for e, left in accepted.expiring(items, days)}
+    unused = accepted.unused(db(), items)
+    for e in items:
+        e["renewable"] = accepted.renewable(e, items)
     return render_template("admin/exceptions.html", items=items, today=date.today().isoformat(), soon=soon,
-                           days=days, four_eyes=current_app.config.get("RISK_FOUR_EYES"))
+                           days=days, four_eyes=current_app.config.get("RISK_FOUR_EYES"), unused=unused)
+
+
+@bp.route("/exceptions/history")
+@audit_required
+def exception_history():
+    """Append-only trail of the proposals, decisions, renewals and removals of accepted risks."""
+    return render_template("admin/exception_history.html", lines=db().exception_history())
+
+
+@bp.route("/exceptions/prune", methods=["POST"])
+@permission_required("approve_risk")
+def prune_exceptions():
+    """Remove the accepted risks that no longer cover any finding (they stay in the history)."""
+    from pyfrc2g_web import exceptions as accepted
+
+    items = db().exceptions()
+    stale = accepted.unused(db(), items)
+    for item in items:
+        if item["id"] in stale:
+            db().delete_exception(item["id"], g.user["username"], f"unused: {stale[item['id']]}")
+    db().add_event(g.user["username"], "unused accepted risks removed", f"{len(stale)} exception(s)")
+    flash(f"{len(stale)} unused accepted risk(s) removed." if stale else "No unused accepted risk.", "ok")
+    return redirect(url_for("admin.exceptions"))
+
+
+@bp.route("/exceptions/<int:exception_id>/renew", methods=["POST"])
+@permission_required("propose_risk")
+def renew_exception(exception_id):
+    """
+    Renew an accepted risk: a new acceptance (same check, rule and firewall) with a new expiry date, and the
+    old one kept in the history. It follows the approval rules of a new acceptance.
+    """
+    from datetime import date
+
+    from pyfrc2g_web import exceptions as accepted
+
+    items = db().exceptions()
+    item = next((e for e in items if e["id"] == exception_id), None)
+    if item is None:
+        abort(404)
+    if access.is_restricted():
+        abort(403)  # The page is global: a user limited to some firewalls does not decide for the others.
+    expires = request.form.get("expires", "").strip()
+    reason = request.form.get("reason", "").strip() or item["reason"]
+    if not accepted.renewable(item, items):
+        flash("This accepted risk is not approved yet, or is already renewed.", "error")
+    elif not re.match(r"^\d{4}-\d{2}-\d{2}$", expires) or expires < date.today().isoformat():
+        flash("Renewal: give a future expiry date (YYYY-MM-DD).", "error")
+    elif len(reason) > 500:
+        flash("Justification: 500 characters max.", "error")
+    else:
+        approve_now = security.can("approve_risk") and not current_app.config.get("RISK_FOUR_EYES")
+        db().add_exception(item["gateway"], item["check_name"], item["rule_key"], reason, item["owner"], expires,
+                           g.user["username"], approver=g.user["username"] if approve_now else None,
+                           renews=item["id"])
+        db().add_event(g.user["username"], "risk renewed" if approve_now else "risk renewal proposed",
+                       f"{item['check_name']} on {item['gateway'] or 'all firewalls'} until {expires}")
+        if not approve_now:
+            flash("Renewal proposed: it counts once an administrator approves it.", "ok")
+        else:
+            names = None if not item["gateway"] else {item["gateway"]}
+            accepted.refresh(db(), names)
+            run_id = accepted.regenerate(current_app, db(), names, g.user["id"])
+            flash(f"Accepted risk renewed until {expires}."
+                  + (" The PDF, HTML and Excel reports are being regenerated." if run_id else ""), "ok")
+            if run_id:
+                return redirect(url_for("main.run", run_id=run_id))
+    return redirect(url_for("admin.exceptions"))
 
 
 @bp.route("/exceptions/<int:exception_id>/decide", methods=["POST"])
@@ -894,7 +995,7 @@ def delete_exception(exception_id):
     item = next((e for e in db().exceptions() if e["id"] == exception_id), None)
     if item is None:
         abort(404)
-    db().delete_exception(exception_id)
+    db().delete_exception(exception_id, g.user["username"])
     accepted.refresh(db(), None if not item["gateway"] else {item["gateway"]})
     db().add_event(g.user["username"], "accepted risk removed", f"{item['check_name']} {item['gateway'] or '(all)'}")
     run_id = accepted.regenerate(current_app, db(), None if not item["gateway"] else {item["gateway"]},

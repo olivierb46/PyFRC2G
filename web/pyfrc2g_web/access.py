@@ -151,7 +151,7 @@ def labelled_gateways(db):
         opts = labels.get(gw["firewall_id"]) or (
             fwopts.options({"config": gw["options"]}) if gw.get("options") is not None else {})
         gw.update(site=opts.get("site", ""), tags=opts.get("tags", []), description=opts.get("description", ""),
-                  owner=opts.get("owner", ""))
+                  owner=opts.get("owner", ""), environment=opts.get("environment", ""))
     return gateways
 
 

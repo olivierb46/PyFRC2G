@@ -1,6 +1,14 @@
 # Runtime dependencies of the web application and of the engine (used by the Docker image,
 # whose code is mounted as volumes). Keep in sync with web/pyproject.toml and
 # engine/pyproject.toml.
+#
+# The image installs requirements.txt, the lock file generated from this one (exact versions and hashes of every
+# package, Python 3.12 like the image). After a change here, or to update the packages:
+#   docker run --rm -v "$PWD:/w" -w /w python:3.12-slim sh -c \
+#     "pip install pip-tools && pip-compile --generate-hashes --strip-extras -o requirements.txt requirements.in"
+# Check the locked versions for known vulnerabilities (do it regularly):
+#   docker run --rm -v "$PWD:/w" -w /w python:3.12-slim sh -c \
+#     "pip install pip-audit && pip-audit -r requirements.txt --require-hashes --disable-pip"
 
 # PyFRC2G engine
 requests>=2.25.0

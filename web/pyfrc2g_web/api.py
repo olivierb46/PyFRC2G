@@ -70,7 +70,8 @@ def _authenticate():
     expired = bool(row and row["expires"] and row["expires"] < date.today().isoformat())
     if user and user["password_hash"] == "!oidc" and not _signed_in_recently(user):
         expired = True  # The identity provider is the only judge of an SSO account: it has to keep signing in.
-    if not row or not user or user["role"] not in security.ROLES or expired or user.get("must_change"):
+    if not row or not user or user["role"] not in security.ROLES or expired or user.get("must_change") \
+            or user.get("disabled"):
         current_app.throttle.fail(key)
         abort(401, "Invalid, expired or revoked token.")
     g.user, g.session_token, g.api_token = user, None, row

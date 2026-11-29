@@ -48,6 +48,7 @@
 <div class="layout">
   <aside class="sidebar">
     <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2f6fed"/><path d="M7 10h18M7 16h11M7 22h18" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="23" cy="16" r="2.5" fill="#fff"/></svg>PyFRC2G</div>
+    <form class="side-search" method="get" action="{{ url_for('main.search_page') }}" role="search"><input type="search" id="global-search" name="q" maxlength="100" placeholder="Search…  ( / )" aria-label="Search rules, findings, aliases, firewalls" value="{{ request.args.get('q', '') if request.endpoint == 'main.search_page' else '' }}"></form>
     <nav class="nav" aria-label="Main">
       {{ nav('main.dashboard', 'Dashboard', 'dashboard') }}
       {{ nav('main.uploads', 'Configuration files', 'upload') }}

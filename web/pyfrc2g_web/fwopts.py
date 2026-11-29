@@ -16,6 +16,7 @@ CHOICES = {
     "ciso_auto": ("default", "always", "never"),
     "view": ("all", "rules", "zones"),
     "nfsensei_config": ("running", "candidate"),
+    "environment": ("", "production", "pre-production", "staging", "lab"),
 }
 DEFAULTS = {
     "timeout": None, "interfaces": [], "detected_interfaces": [], "interface_labels": {},
@@ -25,7 +26,7 @@ DEFAULTS = {
     "schedule_mode": "global", "schedule": "", "retention": None,
     "ciso_evidence_id": "", "ciso_folder_id": "", "ciso_changes_evidence_id": "", "ciso_auto": "default",
     "view": "all", "nfsensei_config": "running", "raster": False, "excel": True, "svg": True,
-    "description": "", "site": "", "owner": "", "tags": [],
+    "description": "", "site": "", "owner": "", "tags": [], "environment": "",
     "change_windows": "",  # Maintenance windows (see windows.py); empty = the global ones.
 }
 _ID = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")

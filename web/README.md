@@ -12,7 +12,7 @@ The engine in [`../engine`](../engine/) (package `pyfrc2g`) does the analyses; t
 
 ## 🐳 Docker (recommended)
 
-The image only contains Python, Graphviz and the dependencies (`requirements.txt`): the code
+The image only contains Python, Graphviz and the dependencies (`requirements.txt`, a lock file with exact versions and hashes): the code
 (`web/pyfrc2g_web` and `engine/pyfrc2g`) is mounted as read-only volumes from the cloned
 repository. The image stays small, and updating does not need a rebuild.
 
@@ -53,7 +53,7 @@ git pull                             # or git checkout <tag>
 docker compose restart
 ```
 
-Rebuild the image (`docker compose up -d --build`) only when `requirements.txt` changes.
+Rebuild the image (`docker compose up -d --build`) only when `requirements.in` changes (then regenerate the lock file `requirements.txt`, see the header of `requirements.in`, and run `pip-audit` on it from time to time).
 
 | Volume | Container path | Content |
 |--------|----------------|---------|
@@ -85,8 +85,11 @@ Commands of the application are run in the container, for example
 - **Parallel reading**: when a run analyses several API firewalls (“Analyse all”, scheduled analyses), up to *API firewalls read in parallel* of them (Administration > Settings, default 4) are read at the same time; the log lines are prefixed with the firewall name. Analyses and reports stay one after the other
 - **API firewalls** (admin): pfSense / OPNsense / nfSensei (API key) with their credentials, TLS verification and internal CA; connection test; "analyse now" and automatic analysis on a schedule; per-firewall options (see below)
 - **Settings** (admin): schedule, number of analyses kept, audit parameters (WAN interfaces, administration / sensitive ports, unused days) and the compliance policy edited and validated in the page
-- **Compare**: two firewalls or two analyses of the same firewall (rules, NAT rules, findings)
-- **Accepted risks** (admin; operators propose, an administrator approves, see below): accept a finding from the Audit tab with a justification, owner and optional expiry date, for one rule or a whole check, on one firewall or all of them; it leaves the findings and the risk score (until it expires), and stays listed with its reason (Administration > Accepted risks). The engine receives the accepted risks too: the PDF, HTML and Excel reports and the risk score leave them out and list them in an “Accepted risks” section with their justification; adding or removing an exception regenerates the reports of the affected firewalls (API firewalls are read again, files analysed again)
+- **Compare**: two firewalls or two analyses of the same firewall (rules, NAT rules, findings, accepted risks), with a swap button and a one-click comparison with the previous analysis from the firewall page
+- **Search**: one box (key `/`) over the pages of the application (Users, Compare...; only those the user may open), rules, NAT, findings, aliases and objects, accepted risks and remediation, limited to the firewalls the user may see
+- **Environments**: each firewall can be marked production, pre-production, staging or laboratory; the dashboard filters on it and shows the figures per environment
+- **Account review**: accounts idle for `PYFRC2G_INACTIVE_DAYS` days are flagged and can be disabled in one click (a disabled account cannot sign in nor use a token)
+- **Accepted risks** (admin; operators propose, an administrator approves, see below): accept a finding from the Audit tab with a justification, owner and optional expiry date, for one rule or a whole check, on one firewall or all of them; it leaves the findings and the risk score (until it expires), and stays listed with its reason (Administration > Accepted risks). The engine receives the accepted risks too: the PDF, HTML and Excel reports and the risk score leave them out and list them in an “Accepted risks” section with their justification; adding or removing an exception regenerates the reports of the affected firewalls (API firewalls are read again, files analysed again). Every decision is kept in an append-only history; an acceptance that covers no finding any more is flagged “unused”; an acceptance can be renewed with a new expiry date, and the day it expires the findings count again at once
 - **Policies by site / tag** (admin): compliance policies added to the global one for the firewalls of a site or carrying a tag (Administration > Policies)
 - **Export** of the dashboard (same site / tag filters) as an Excel workbook (summary, findings, accepted risks, changes) or a PDF summary for reviews
 - **CISO Assistant** (admin): send the PDF report of an analysis as a new revision of an evidence, manually from the firewall page or automatically after each new analysis; default evidence plus one evidence per firewall, connection test, history of the uploads
@@ -156,6 +159,9 @@ clear on disk.
 | Site name | `PYFRC2G_SERVER_NAME` (certificate, redirection) and `PYFRC2G_HTTP_PORT` / `PYFRC2G_HTTPS_PORT` | `localhost`, 80, 443 |
 | Schedule | Settings page (default interval; each firewall can have its own or be manual only), or `PYFRC2G_SCHEDULE` | none |
 | Upload limit | `PYFRC2G_WEB_MAX_UPLOAD_MB` | 50 (a full nfSensei backup `.tar.gz` can be several hundred MB: only its `running.yaml` is kept) |
+| Storage of configuration files | `PYFRC2G_UPLOAD_QUOTA_MB` (total size of the stored files; a file no firewall refers to any more is deleted after a day) | 500 (0 = no limit) |
+| Memory of the web container | `PYFRC2G_WEB_MEM_LIMIT` (compose `mem_limit`) | 1g |
+| Inactive accounts | `PYFRC2G_INACTIVE_DAYS` (flagged on the Users page, which can disable them in one click) | 90 (0 = never) |
 | Proxy, secure cookies, Redis | set by `docker-compose.yml` (`PYFRC2G_WEB_PROXY`, `PYFRC2G_WEB_SECURE_COOKIES`, `PYFRC2G_REDIS_URL`) | on |
 
 ### Single sign-on (OpenID Connect)

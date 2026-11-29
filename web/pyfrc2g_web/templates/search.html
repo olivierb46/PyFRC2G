@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "macros.html" import badge %}
+{% block title %}Search{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Search</h1>
+<div class="sub">Every word must appear. Finds the pages of the application (Users, Compare...) and looks into the latest analysis of the firewalls you can see: rules, NAT, findings, aliases and objects, accepted risks, remediation.</div></div></div>
+<form class="card" method="get" action="{{ url_for('main.search_page') }}" role="search">
+  <label for="q">Search</label><input type="search" id="q" name="q" maxlength="100" value="{{ query }}" placeholder="e.g. 10.0.5.12, ssh, vpn legacy, ANY_ANY" autofocus>
+  <div class="form-actions"><button class="btn">Search</button></div>
+</form>
+{% if sections is not none %}<p class="help">{{ info.searched }} firewall(s) with an analysis searched{% if info.skipped %} · <b>could not be read:</b> {{ info.skipped|join(", ") }} (analyse them again){% endif %}. A service name finds its port (<code>ssh</code> → 22, <code>https</code> → 443).</p>{% endif %}
+{% if sections is none %}<div class="card empty section">Type an address, a port, an alias name, a check, a comment or a firewall name.</div>
+{% elif not total %}<div class="card empty section">Nothing found for “{{ query }}”.</div>
+{% else %}
+{% for key, section in sections.items() if section.total %}
+<div class="section"><h2>{{ labels[key] }} <span class="muted small">({{ section.total }}{% if section.total > section.hits|length %}, first {{ section.hits|length }} shown{% endif %})</span></h2>
+<div class="table-wrap">{% if key == "pages" %}<table><thead><tr><th>Page</th><th>About</th></tr></thead><tbody>
+{% for h in section.hits %}<tr><td><a href="{{ url_for(h.endpoint) }}"><b>{{ h.title }}</b></a></td><td class="small muted">{{ h.text }}</td></tr>{% endfor %}
+</tbody></table>
+{% else %}<table><thead><tr><th>Firewall</th><th>Item</th><th>Detail</th></tr></thead><tbody>
+{% for h in section.hits %}<tr>
+<td>{% if h.gateway %}<a href="{{ url_for('main.gateway', name=h.gateway, tab=h.tab or 'overview') if key != 'exceptions' else url_for('admin.exceptions') }}">{{ h.gateway }}</a>{% else %}<a href="{{ url_for('admin.exceptions') }}">all firewalls</a>{% endif %}</td>
+<td class="mono">{{ h.title }}</td><td class="small">{{ h.text }}</td></tr>{% endfor %}
+</tbody></table>{% endif %}</div></div>
+{% endfor %}
+{% endif %}
+{% endblock %}

@@ -252,6 +252,7 @@ def load_user():
         return
     user = current_app.db.user(user_id=uid)
     if (user is None or session.get("pw") != _password_marker(user["password_hash"]) or user["role"] not in ROLES
+            or user.get("disabled")
             or not current_app.db.session_alive(session.get("tok") or "", max_age=_max_age(user))):
         session.clear()  # Password changed, user deleted, or session revoked.
         return
@@ -364,4 +365,4 @@ def check_password(user, password):
     if user is None:
         check_password_hash(_DUMMY_HASH, password or "")  # Do not tell by the response time that the name is unknown.
         return False
-    return check_password_hash(user["password_hash"], password or "")
+    return check_password_hash(user["password_hash"], password or "") and not user.get("disabled")

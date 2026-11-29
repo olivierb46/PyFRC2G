@@ -8,3 +8,6 @@ exceptions:
     reason: Legacy VPN concentrator, replaced in Q3   # required
     owner: network team       # optional
     expires: 2026-12-31       # optional (YYYY-MM-DD): after this date the finding counts again
+    proposed_by: alice        # optional: who asked for the acceptance (shown in the reports)
+    accepted_by: bob          # optional: who approved it
+    accepted_on: 2026-06-01   # optional (YYYY-MM-DD): when

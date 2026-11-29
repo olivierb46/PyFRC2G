@@ -195,6 +195,8 @@ def _on_authorize(sender, token=None, return_to=None, **kwargs):
     elif user["password_hash"] != OIDC_MARKER:
         return _refuse("Sign-in refused: a local account has the same name.", username,
                        "name of a local account")
+    elif user.get("disabled"):
+        return _refuse("Sign-in refused: your account is disabled.", username, "account disabled")
     elif user["role"] != role:
         db.update_user(user["id"], role=role)
         db.delete_user_api_tokens(user["id"])  # Tokens were made with the previous role.

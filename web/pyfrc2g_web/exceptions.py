@@ -8,8 +8,11 @@ An exception targets a check (e.g. ANY_ANY) on one firewall or on all of them, a
 rule (rule_key: the RULE ID, else the rule summary) or every rule of that check.
 """
 
+from datetime import date
+from types import SimpleNamespace
+
 from pyfrc2g.analysis import risk
-from pyfrc2g.analysis.exceptions import rule_key, split  # noqa: F401 (rule_key used by the routes)
+from pyfrc2g.analysis.exceptions import matches, rule_key, split  # noqa: F401 (rule_key used by the routes)
 
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 
@@ -18,7 +21,9 @@ def engine_list(exceptions):
     """Return the approved exceptions in the engine format (as in the --exceptions file)."""
     # Pending and rejected exceptions are not applied.
     return [{"check": e["check_name"], "rule": e.get("rule_key") or "", "gateway": e.get("gateway") or "",
-             "reason": e["reason"], "owner": e.get("owner") or "", "expires": e.get("expires") or ""}
+             "reason": e["reason"], "owner": e.get("owner") or "", "expires": e.get("expires") or "",
+             "proposed_by": e.get("username") or "", "accepted_by": e.get("approver") or "",
+             "accepted_on": (e.get("decided") or "")[:10]}
             for e in exceptions if e.get("status", "approved") == "approved"]
 
 
@@ -46,7 +51,7 @@ def apply(data, exceptions, gateway, today=None):
 
 def expiring(exceptions, days, today=None):
     """Return [(exception, days left)] for approved exceptions expiring within `days` days, soonest first."""
-    from datetime import date, timedelta
+    from datetime import timedelta
 
     today = today or date.today()
     limit = today + timedelta(days=days)
@@ -76,6 +81,73 @@ def remind(db, days, today=None):
                      f"({left} day(s)), owner {e.get('owner') or '-'}, accepted by {e.get('username')}")
         sent += 1
     return sent
+
+
+def unused(db, exceptions=None):
+    """
+    Return {exception id: why} for the exceptions that no longer cover any finding: the rule was fixed or
+    removed, the firewall is gone. Judged on the latest analysis of each firewall; an exception whose firewall
+    was never analysed is left alone (nothing to compare with).
+    """
+    exceptions = db.exceptions() if exceptions is None else exceptions
+    findings, known = {}, set()
+    for gw in db.gateways():
+        known.add(gw["name"])
+        analyses = db.analyses(gw["id"])
+        if analyses:
+            data = db.analysis(analyses[0]["id"])["data"]
+            findings[gw["name"]] = list(data.get("audit_all") or []) or \
+                list(data.get("audit") or []) + list(data.get("accepted") or [])
+    result = {}
+    for e in exceptions:
+        if e.get("status", "approved") == "rejected":
+            continue
+        if e.get("gateway"):
+            if e["gateway"] not in known:
+                result[e["id"]] = "the firewall no longer exists"
+            elif e["gateway"] in findings and not any(matches(engine, f, e["gateway"]) for f in findings[e["gateway"]]
+                                                      for engine in engine_list([e])):
+                result[e["id"]] = "no finding matches it any more"
+        elif findings and not any(matches(engine, f, name) for name, items in findings.items() for f in items
+                                  for engine in engine_list([dict(e, status="approved")])):
+            result[e["id"]] = "no finding matches it any more"
+    return result
+
+
+def expire(db, runner=None, today=None):
+    """
+    Once per exception: when an approved exception has expired, refresh the stored analyses of the firewalls
+    it covered (the dashboard figures and the findings count again at once) and regenerate their reports.
+    Return the number of exceptions that expired.
+    """
+    today = today or date.today().isoformat()
+    done = []
+    for e in db.exceptions():
+        if e.get("status", "approved") != "approved" or not e.get("expires") or e["expires"] >= today:
+            continue
+        key = f"risk_expired:{e['id']}"
+        if db.get_meta(key) == e["expires"]:
+            continue
+        db.set_meta(key, e["expires"])
+        db.add_event("system", "accepted risk expired",
+                     f"{e['check_name']} on {e.get('gateway') or 'all firewalls'}: expired {e['expires']}, "
+                     f"owner {e.get('owner') or '-'}, accepted by {e.get('approver') or e.get('username')}")
+        done.append(e)
+    if done:
+        names = None if any(not e.get("gateway") for e in done) else {e["gateway"] for e in done}
+        refresh(db, names)
+        if runner is not None:
+            regenerate(SimpleNamespace(runner=runner), db, names, None)
+    return len(done)
+
+
+def renewable(item, exceptions):
+    """True when an approved exception has no renewal waiting or in force."""
+    if item.get("status", "approved") != "approved":
+        return False
+    today = date.today().isoformat()
+    return not any(e.get("renews") == item["id"] and (e["status"] == "pending" or (
+        e["status"] == "approved" and (not e.get("expires") or e["expires"] >= today))) for e in exceptions)
 
 
 def summary(data):

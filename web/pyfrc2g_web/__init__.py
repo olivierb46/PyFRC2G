@@ -113,6 +113,10 @@ def create_app(data_dir=None, start_workers=True):
         RISK_FOUR_EYES=os.environ.get("PYFRC2G_RISK_FOUR_EYES", "").lower() in ("1", "true", "yes"),
         RISK_REMINDER_DAYS=max(1, int(os.environ.get("PYFRC2G_RISK_REMINDER_DAYS", "14") or 14)),
         MAX_CONTENT_LENGTH=max_upload * 1024 * 1024,
+        # Total size of the stored configuration files (MB, 0 = no limit): protects the data volume.
+        UPLOAD_QUOTA_MB=max(0, int(os.environ.get("PYFRC2G_UPLOAD_QUOTA_MB", "500") or 0)),
+        # An account that has not signed in for this many days is flagged for review (0 = never).
+        INACTIVE_DAYS=max(0, int(os.environ.get("PYFRC2G_INACTIVE_DAYS", "90") or 0)),
     )
     if os.environ.get("PYFRC2G_WEB_PROXY", "").lower() in ("1", "true", "yes"):
         # Behind a reverse proxy: trust X-Forwarded-For / -Proto from one hop.

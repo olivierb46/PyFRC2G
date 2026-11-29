@@ -12,7 +12,7 @@
     <div><label for="a">A (reference)</label>{{ picker("a", a) }}</div>
     <div><label for="b">B (compared)</label>{{ picker("b", b) }}</div>
   </div>
-  <div class="form-actions"><button class="btn">Compare</button></div>
+  <div class="form-actions"><button class="btn">Compare</button>{% if a and b %} <a class="btn secondary" href="{{ url_for('main.compare', a=b, b=a) }}">Swap A and B</a>{% endif %}</div>
 </form>
 {% if not choices %}<div class="card empty section">No firewall analysed yet.</div>{% endif %}
 {% if result %}
@@ -26,5 +26,7 @@
 {% call(field, value) data_table("diff", ["DIFFERENCE", "KIND", "INTERFACE", "RULE ORDER", "ITEM", "DETAIL"], result.diff, empty="No difference: both rule sets are identical.") %}{% if field == "DIFFERENCE" %}{{ badge(value, {"ONLY IN A": "REMOVED", "ONLY IN B": "ADDED", "DIFFERENT": "MODIFIED"}[value]) }}{% else %}{{ value }}{% endif %}{% endcall %}</div>
 <div class="section"><h2>Findings</h2>
 {% call(field, value) data_table("fdiff", ["DIFFERENCE", "SEVERITY", "CHECK", "GATEWAY", "RULE", "DETAIL"], result.findings, empty="Same findings on both sides.") %}{% if field == "SEVERITY" %}{{ badge(value) }}{% elif field == "DIFFERENCE" %}{{ badge(value, "info") }}{% else %}{{ value }}{% endif %}{% endcall %}</div>
+{% if result.accepted %}<div class="section"><h2>Accepted risks <span class="muted small">(accepted on one side only)</span></h2>
+{% call(field, value) data_table("adiff", ["DIFFERENCE", "SEVERITY", "CHECK", "RULE", "REASON", "OWNER", "EXPIRES", "ACCEPTED BY", "SCOPE"], result.accepted) %}{% if field == "SEVERITY" %}{{ badge(value) }}{% elif field == "DIFFERENCE" %}{{ badge(value, "info") }}{% else %}{{ value }}{% endif %}{% endcall %}</div>{% endif %}
 {% endif %}
 {% endblock %}

@@ -767,20 +767,20 @@ class Scheduler:
             logging.error(f"Scheduled report error: {e}")
 
     def _remind(self):
-        """Once a day: audit event for the accepted risks about to expire (reaches the SIEM / webhook)."""
-        try:
-            today = time.strftime("%Y-%m-%d")
-            if self.db.get_meta("risk_reminder_day") == today:
-                return
-            from pyfrc2g_web import exceptions
+        """Once a day: expiry reminders and expirations of the accepted risks, review / remediation reminders
+        (audit events reaching the SIEM / webhook), purge of the configuration files nothing refers to."""
+        today = time.strftime("%Y-%m-%d")
+        if self.db.get_meta("risk_reminder_day") == today:
+            return
+        self.db.set_meta("risk_reminder_day", today)
+        from pyfrc2g_web import exceptions, remediation, review
 
-            self.db.set_meta("risk_reminder_day", today)
-            exceptions.remind(self.db, self.reminder_days)
-            from pyfrc2g_web import review
-
-            review.remind(self.db)
-            from pyfrc2g_web import remediation
-
-            remediation.remind(self.db)
-        except Exception as e:
-            logging.error(f"Reminder error: {e}")
+        for name, task in (("accepted risk reminder", lambda: exceptions.remind(self.db, self.reminder_days)),
+                           ("accepted risk expiry", lambda: exceptions.expire(self.db, self.runner)),
+                           ("upload purge", self.db.prune_uploads),
+                           ("review reminder", lambda: review.remind(self.db)),
+                           ("remediation reminder", lambda: remediation.remind(self.db))):
+            try:
+                task()
+            except Exception as e:
+                logging.error(f"Daily task ({name}) error: {e}")

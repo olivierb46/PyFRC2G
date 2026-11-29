@@ -13,7 +13,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt /tmp/requirements.txt
-RUN pip install -r /tmp/requirements.txt && rm /tmp/requirements.txt
+# The lock file pins every package (and its dependencies) to an exact version and hash.
+RUN pip install --require-hashes --no-deps -r /tmp/requirements.txt && rm /tmp/requirements.txt
 
 # Unprivileged user; /data holds the encrypted database (mount a volume).
 RUN useradd --system --uid 10001 --home-dir /data --shell /usr/sbin/nologin pyfrc2g \

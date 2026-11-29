@@ -63,6 +63,7 @@
   <div class="grid cols-3">
     <div><label for="site">Site</label><input type="text" id="site" name="site" maxlength="64" value="{{ o.site or '' }}"></div>
     <div><label for="owner">Owner</label><input type="text" id="owner" name="owner" maxlength="64" value="{{ o.owner or '' }}"></div>
+    <div><label for="environment">Environment</label>{{ choice("environment", [("", "Not set"), ("production", "Production"), ("pre-production", "Pre-production"), ("staging", "Staging"), ("lab", "Laboratory")], o.environment or "") }}</div>
     <div><label for="tags">Tags</label><input type="text" id="tags" name="tags" value="{{ (o.tags or [])|join(', ') }}" placeholder="prod, dmz"></div>
   </div>
   <label for="description">Description</label><input type="text" id="description" name="description" maxlength="200" value="{{ o.description or '' }}">
