@@ -1,14 +1,15 @@
 # PyFRC2G-Web
 
 Web application of [PyFRC2G](../README.md): follow the firewall rules of pfSense, OPNsense,
-FortiGate, iptables, nftables, nfSensei and Stormshield from the browser, with dashboards, charts,
+FortiGate, iptables, nftables, nfSensei and Stormshield from the browser (live through the API for pfSense, OPNsense
+and nfSensei, or from a backup file for all of them), with dashboards, charts,
 Graphviz graphs, audit and compliance reports, and all the data stored **encrypted** in an
 SQLite database.
 
 The engine in [`../engine`](../engine/) (package `pyfrc2g`) does the analyses; this folder
 (package `pyfrc2g-web`) adds the web interface. Command line users only need the engine.
 
-![Dashboard: risk score per firewall, filters by site and tag, latest analyses](../img/web-dashboard.png)
+![Dashboard: risk score per firewall, figures per environment, filters by environment, site and tag, latest analyses](../img/web-dashboard.png)
 
 ## 🐳 Docker (recommended)
 
@@ -78,12 +79,20 @@ Commands of the application are run in the container, for example
 | [![Firewall overview](../img/web-firewall-overview.png)](../img/web-firewall-overview.png) | [![Zone matrix](../img/web-zone-matrix.png)](../img/web-zone-matrix.png) |
 | **Graphs** | **Rule usage (hit counters)** |
 | [![Graphs](../img/web-graphs.png)](../img/web-graphs.png) | [![Rule usage](../img/web-rule-usage.png)](../img/web-rule-usage.png) |
+| **Audit findings and accepted risks** | **Accepted risks: approval, renewal, expiry** |
+| [![Audit and accepted risks](../img/web-audit-accepted.png)](../img/web-audit-accepted.png) | [![Accepted risks](../img/web-accepted-risks.png)](../img/web-accepted-risks.png) |
+| **History of the decisions** | **Compare two analyses or two firewalls** |
+| [![History](../img/web-accepted-history.png)](../img/web-accepted-history.png) | [![Compare](../img/web-compare.png)](../img/web-compare.png) |
+| **Global search** | **Remediation follow-up** |
+| [![Search](../img/web-search.png)](../img/web-search.png) | [![Remediation](../img/web-remediation.png)](../img/web-remediation.png) |
+| **Compliance** | **Users and account review** |
+| [![Compliance](../img/web-compliance.png)](../img/web-compliance.png) | [![Users](../img/web-users-review.png)](../img/web-users-review.png) |
 
 - **Dashboard**: risk score of each firewall with its trend, number of rules and findings, critical findings, comparison charts, latest analyses
 - **Firewall page**: overview (risk score over time, findings by severity, actions, rules and risk per interface, most severe findings), filterable tables of rules, audit findings, changes, NAT and rule usage, zone matrix, Graphviz graphs displayed in the page (zones view and one graph per interface), PDF / HTML / Excel / CSV reports, history of the stored analyses
-- **Configuration files**: upload a backup in any supported format (`.zip` / `.tar.gz` for Stormshield); name, site and CISO Assistant ids can be given with the upload; once analysed, the firewall has its own **Settings** page (IP version, NAT, audit ports and WAN interfaces, compliance policy, reports, retention, CISO Assistant evidence / folder, site, owner, tags) applied to every new analysis of that file; the analysis log is shown live
+- **Configuration files**: upload a backup in any supported format (pfSense / OPNsense `config.xml`, FortiGate, iptables, nftables, nfSensei `running.yaml` or its whole backup archive, `.zip` / `.tar.gz` for Stormshield); name, site and CISO Assistant ids can be given with the upload; once analysed, the firewall has its own **Settings** page (IP version, NAT, audit ports and WAN interfaces, compliance policy, reports, retention, CISO Assistant evidence / folder, site, owner, tags) applied to every new analysis of that file; the analysis log is shown live
 - **Parallel reading**: when a run analyses several API firewalls (“Analyse all”, scheduled analyses), up to *API firewalls read in parallel* of them (Administration > Settings, default 4) are read at the same time; the log lines are prefixed with the firewall name. Analyses and reports stay one after the other
-- **API firewalls** (admin): pfSense / OPNsense / nfSensei (API key) with their credentials, TLS verification and internal CA; connection test; "analyse now" and automatic analysis on a schedule; per-firewall options (see below)
+- **API firewalls** (admin): pfSense, OPNsense and nfSensei (read-only API key; nfSensei is also analysed from a backup file, see above) with their credentials, TLS verification and internal CA; connection test; "analyse now" and automatic analysis on a schedule; per-firewall options (see below)
 - **Settings** (admin): schedule, number of analyses kept, audit parameters (WAN interfaces, administration / sensitive ports, unused days) and the compliance policy edited and validated in the page
 - **Compare**: two firewalls or two analyses of the same firewall (rules, NAT rules, findings, accepted risks), with a swap button and a one-click comparison with the previous analysis from the firewall page
 - **Search**: one box (key `/`) over the pages of the application (Users, Compare...; only those the user may open), rules, NAT, findings, aliases and objects, accepted risks and remediation, limited to the firewalls the user may see

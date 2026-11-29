@@ -1,26 +1,50 @@
 # PyFRC2G - Unified Firewall Rules to Graph Converter
 
-Convert firewall rules into graphical flow diagrams, audit and compliance reports:
-**pfSense** and **OPNsense** (API or XML backup), **FortiGate**, **iptables**, **nftables** and
-**Stormshield** (configuration files) and **nfSensei** (API or running configuration).
+Convert firewall rules into graphical flow diagrams, audit and compliance reports. Read the rules **live through
+the API** or from a **backup / configuration file**, then get the flows as graphs, a risk score, the audit
+findings, the changes since the last run and ready-to-send PDF / HTML / Excel / CSV reports.
+
+| Firewall | Live (API) | Backup / configuration file |
+|----------|:----------:|-----------------------------|
+| **pfSense** | ✅ REST API package | `config.xml` |
+| **OPNsense** | ✅ | `config.xml` |
+| **nfSensei** | ✅ read-only API key | `running.yaml` of a backup (or the whole backup archive), JSON / YAML configuration |
+| **FortiGate** | | configuration file (`.conf`) |
+| **iptables** | | `iptables-save -c` |
+| **nftables** | | `nft -j list ruleset` |
+| **Stormshield** (experimental) | | `ConfigFiles` archive (`.zip` / `.tar.gz`) |
+
+The format of a file is detected automatically. In the web application, a firewall with an API is added once and
+analysed on a schedule; a backup file is uploaded and kept as its own firewall.
 
 ![pfSense Example](./img/convert-rules-to-graph.png)
 ![OPNSense Example](./img/opnsense.png)
 
-| Web application | Interactive HTML report |
+## 🖼️ Overview
+
+| Dashboard: score per firewall, environments | Firewall page: score over time, findings, rules |
 |:---:|:---:|
-| [![Dashboard of the web application](./img/web-dashboard.png)](./img/web-dashboard.png) | [![HTML report](./img/html-report.png)](./img/html-report.png) |
-| [![Firewall overview](./img/web-firewall-overview.png)](./img/web-firewall-overview.png) | [![Zones graph](./img/zones-graph.png)](./img/zones-graph.png) |
+| [![Dashboard](./img/web-dashboard.png)](./img/web-dashboard.png) | [![Firewall overview](./img/web-firewall-overview.png)](./img/web-firewall-overview.png) |
+| **Audit findings and accepted risks** | **Accepted risks: approval, renewal, expiry** |
+| [![Audit and accepted risks](./img/web-audit-accepted.png)](./img/web-audit-accepted.png) | [![Accepted risks](./img/web-accepted-risks.png)](./img/web-accepted-risks.png) |
+| **Flow graph (zones)** | **Zone matrix** |
+| [![Graphs](./img/web-graphs.png)](./img/web-graphs.png) | [![Zone matrix](./img/web-zone-matrix.png)](./img/web-zone-matrix.png) |
+| **Compare two analyses or two firewalls** | **Global search** |
+| [![Compare](./img/web-compare.png)](./img/web-compare.png) | [![Search](./img/web-search.png)](./img/web-search.png) |
+| **Remediation follow-up** | **Compliance (ISO 27001, CIS, NIS2, PCI DSS...)** |
+| [![Remediation](./img/web-remediation.png)](./img/web-remediation.png) | [![Compliance](./img/web-compliance.png)](./img/web-compliance.png) |
+| **Accounts and account review** | **Interactive HTML report** |
+| [![Users](./img/web-users-review.png)](./img/web-users-review.png) | [![HTML report](./img/html-report.png)](./img/html-report.png) |
 
 ## 📦 Repository content
 
 | Folder | Package | What it is |
 |--------|---------|------------|
 | [`engine/`](engine/) | `pyfrc2g` | The engine and the command line tool: parsers, audit, change report, compliance policy, risk score, zone matrix, graphs, PDF / HTML / Excel / CSV reports, CISO Assistant upload. **Everything you need without a web interface.** |
-| [`web/`](web/) | `pyfrc2g-web` | The web application (Flask): dashboard, charts and graphs per firewall, API firewalls configuration, uploads, four roles with per-firewall scopes, optional OpenID Connect sign-in, accepted-risk approval, trends, rule review, cleanup plan, flow search, compliance mapping, REST API and Prometheus metrics, alerts and scheduled reports by email, SIEM export, encrypted backups, data encrypted in SQLite. Uses the engine. |
+| [`web/`](web/) | `pyfrc2g-web` | The web application (Flask), which uses the engine: dashboard per environment, charts and graphs per firewall, API firewalls and uploaded files, four roles with per-firewall scopes, optional OpenID Connect sign-in and two-factor authentication, accepted risks with approval, renewal, history and expiry, remediation tracking, trends, rule review, cleanup plan, rule simulation, flow search, global search, compliance mapping, REST API and Prometheus metrics, alerts and scheduled reports by email, SIEM export, encrypted backups, data encrypted in SQLite. |
 
 Full documentation: [`engine/README.md`](engine/README.md) and [`web/README.md`](web/README.md).
-How the analysis works and how to read the results (risk score, findings, accepted risks, reports, CISO Assistant), [`HOW_IT_WORKS.md`](HOW_IT_WORKS.md) (also shown in the web application, page *How it works*).
+How the analysis works and how to read the results (risk score, findings, accepted risks, reports, CISO Assistant): [`HOW_IT_WORKS.md`](HOW_IT_WORKS.md) (also shown in the web application, page *How it works*).
 
 ## 🚀 Quick start
 
@@ -30,7 +54,8 @@ How the analysis works and how to read the results (risk score, findings, accept
 git clone https://github.com/olivierb46/PyFRC2G.git
 cd PyFRC2G/engine
 pip install .                        # Graphviz must be installed on the system
-pyfrc2g --backup config.xml          # reports in results/<firewall>/
+pyfrc2g --backup config.xml          # a backup file: reports in results/<firewall>/
+pyfrc2g                              # API mode (pfSense, OPNsense, nfSensei): firewalls set in .env / config.py
 ```
 
 Without cloning: `pip install "pyfrc2g @ git+https://github.com/olivierb46/PyFRC2G.git#subdirectory=engine"`.
@@ -46,6 +71,7 @@ docker compose up -d --build         # https://localhost/ (nginx and Redis start
 ```
 
 The web application runs with Docker only (prerequisites: a TLS certificate and a Redis password, see [`web/README.md`](web/README.md)); the engine and its command line also install with `pip` (above).
+Then add an API firewall (Administration > API firewalls) or upload a backup file (Configuration files).
 
 ## 📄 License
 

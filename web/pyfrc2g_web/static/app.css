@@ -130,6 +130,8 @@ input.w-sm, select.w-sm { width: 10rem; }
 input.w-wide { width: 22rem; }
 /* Compact controls in inline forms (tables, toolbars) */
 form.inline-row { align-items: center; }
+.cell-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 11rem; max-width: 17rem; }
+.cell-actions form.inline-row input[type=date] { min-width: 0; width: 9rem; }
 form.inline-row label { margin: 0; }
 form.inline-row :where(input:not([type=hidden]):not([type=checkbox]), select) { width: auto; min-width: 9rem; min-height: 30px; padding: 3px 9px; font-size: 13px; }
 form.inline-row select { padding-right: 30px; }

@@ -13,11 +13,11 @@
 <td class="mono">{{ e.check_name }}</td><td>{{ e.gateway or "all firewalls" }}</td><td class="small">{{ e.rule_key or "every rule" }}</td>
 <td>{{ e.reason }}</td><td>{{ e.owner or "—" }}</td><td class="nowrap">{{ e.expires or "never" }}</td><td class="muted small">{{ e.username }}<br>{{ e.created }}</td>
 <td class="muted small">{% if e.approver %}{{ e.approver }}<br>{{ e.decided }}{% else %}—{% endif %}</td>
-<td class="nowrap">{% if can('approve_risk') %}
+<td><div class="cell-actions">{% if can('approve_risk') %}
 {% if e.status == 'pending' %}<form class="inline" method="post" action="{{ url_for('admin.decide_exception', exception_id=e.id) }}">{{ csrf() }}<input type="hidden" name="decision" value="approve"><button class="btn small">Approve</button></form>
 <form class="inline" method="post" action="{{ url_for('admin.decide_exception', exception_id=e.id) }}" data-confirm="Reject this proposal?">{{ csrf() }}<input type="hidden" name="decision" value="reject"><button class="btn small secondary">Reject</button></form>{% endif %}
 <form class="inline" method="post" action="{{ url_for('admin.delete_exception', exception_id=e.id) }}" data-confirm="Remove this accepted risk? The finding will count again.">{{ csrf() }}<button class="btn small danger">Remove</button></form>{% endif %}
-{% if e.renewable and can('propose_risk') %}<form class="inline-row" method="post" action="{{ url_for('admin.renew_exception', exception_id=e.id) }}">{{ csrf() }}<input type="date" name="expires" min="{{ today }}" required aria-label="New expiry date of the accepted risk {{ e.id }}"> <button class="btn small secondary" title="New acceptance with this expiry date">Renew</button></form>{% endif %}</td>
+{% if e.renewable and can('propose_risk') %}<form class="inline-row" method="post" action="{{ url_for('admin.renew_exception', exception_id=e.id) }}">{{ csrf() }}<input type="date" name="expires" min="{{ today }}" required aria-label="New expiry date of the accepted risk {{ e.id }}"> <button class="btn small secondary" title="New acceptance with this expiry date">Renew</button></form>{% endif %}</div></td>
 </tr>{% endfor %}</tbody></table></div>
 {% else %}<div class="card empty">No accepted risk.</div>{% endif %}
 {% endblock %}

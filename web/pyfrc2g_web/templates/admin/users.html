@@ -4,12 +4,12 @@
 {% block content %}
 <div class="page-head"><div><h1>Users</h1>
 <div class="sub">{% for r in roles %}<b>{{ r }}</b>: {{ role_help[r] }}{{ " · " if not loop.last }}{% endfor %}</div></div></div>
-{% if inactive_days and idle %}<div class="card section">
+{% if inactive_days and idle %}<div class="card">
   <h2>Account review</h2>
   <p class="help">{{ idle|length }} account(s) have not signed in for {{ inactive_days }} days or more (<code>PYFRC2G_INACTIVE_DAYS</code>): they are marked <span class="badge MEDIUM">inactive</span> below. A disabled account keeps its data but can no longer sign in, nor use a session or an API token; you can enable it again.</p>
   {% if disablable %}<form method="post" action="{{ url_for('admin.disable_inactive') }}" data-confirm="Disable the {{ disablable }} inactive account(s)?">{{ csrf() }}<button class="btn secondary">Disable the {{ disablable }} inactive account(s)</button></form>{% endif %}
 </div>{% endif %}
-<div class="table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>MFA</th><th>Firewalls</th><th>Sessions</th><th>Last sign-in</th><th>Change role</th><th>Reset password</th><th></th></tr></thead><tbody>
+<div class="table-wrap{{ " section" if inactive_days and idle }}"><table><thead><tr><th>User</th><th>Role</th><th>MFA</th><th>Firewalls</th><th>Sessions</th><th>Last sign-in</th><th>Change role</th><th>Reset password</th><th></th></tr></thead><tbody>
 {% for u in users %}<tr>
 <td><b>{{ u.username }}</b>{% if u.id == g.user.id %} <span class="badge info">you</span>{% endif %}{% if u.disabled %} <span class="badge CRITICAL">disabled</span>{% elif u.id in idle %} <span class="badge MEDIUM" title="No sign-in for {{ idle[u.id] }} days">inactive</span>{% endif %}</td>
 <td>{{ badge(u.role) }}</td>

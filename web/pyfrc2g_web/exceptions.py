@@ -106,7 +106,7 @@ def unused(db, exceptions=None):
             if e["gateway"] not in known:
                 result[e["id"]] = "the firewall no longer exists"
             elif e["gateway"] in findings and not any(matches(engine, f, e["gateway"]) for f in findings[e["gateway"]]
-                                                      for engine in engine_list([e])):
+                                                      for engine in engine_list([dict(e, status="approved")])):
                 result[e["id"]] = "no finding matches it any more"
         elif findings and not any(matches(engine, f, name) for name, items in findings.items() for f in items
                                   for engine in engine_list([dict(e, status="approved")])):

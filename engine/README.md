@@ -1,8 +1,8 @@
 # PyFRC2G - Unified Firewall Rules to Graph Converter
 
 Unified Python package to convert firewall rules into graphical flow diagrams, audit and
-compliance reports: **pfSense** and **OPNSense** (API or XML backup), **FortiGate**, **iptables**,
-**nftables**, **Stormshield** (configuration files) and **nfSensei** (API or running configuration).
+compliance reports: **pfSense**, **OPNsense** and **nfSensei** (live through the API, or from a backup file:
+`config.xml`, `running.yaml`), **FortiGate**, **iptables**, **nftables** and **Stormshield** (configuration files).
 
 ![pfSense Example](../img/convert-rules-to-graph.png)
 ![OPNSense Example](../img/opnsense.png)
@@ -20,7 +20,7 @@ PyFRC2G was designed to meet two main objectives:
 
 ### Core Features
 
-* **Two Input Modes**: Fetch rules via **API** (pfSense/OPNSense) or read from a **backup / configuration file**
+* **Two Input Modes**: Fetch rules via **API** (pfSense, OPNsense, nfSensei) or read from a **backup / configuration file**
 * **Several Firewall Types**: pfSense, OPNsense, FortiGate, iptables (`iptables-save`), nftables (`nft -j list ruleset`), nfSensei (API or running configuration, JSON / YAML), Stormshield (experimental); format detected automatically
 * **Secrets out of the code**: every setting can come from environment variables or a `.env` file, `${VAR}` references in `FIREWALLS`
 * **TLS verification**: `--verify-ssl`, `--ca-bundle` (internal CA), per-firewall settings
