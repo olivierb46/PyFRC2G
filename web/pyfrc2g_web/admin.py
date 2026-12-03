@@ -24,7 +24,7 @@ from flask import (
     url_for,
 )
 
-from pyfrc2g_web import access, accounts, csvsafe, security
+from pyfrc2g_web import access, accounts, csvsafe, fwopts, security
 from pyfrc2g_web.fwopts import ports
 from pyfrc2g_web.security import admin_required, permission_required
 
@@ -127,7 +127,11 @@ def firewall(firewall_id=None):
         if duplicate:
             errors.append(f"A firewall named {name} already exists.")
         if not errors:
+            previous_zones = ((existing or {}).get("config") or {}).get("zone_levels", "")
             saved = db().save_firewall(firewall_id, name, gateway_type, enabled, config)
+            if (config.get("zone_levels") or "") != previous_zones:
+                apply_zone_levels({name}, g.user["id"])
+                flash("Trust zones applied: the findings are updated, the reports are being regenerated.", "ok")
             gateway = _gateway_of(saved)
             if gateway:  # The evidence / folder ids of the firewall are also the ones of its analyses.
                 db().set_gateway_evidence(gateway["id"], config["ciso_evidence_id"], config["ciso_folder_id"])
@@ -158,8 +162,15 @@ def firewall(firewall_id=None):
             for error in errors:
                 flash(error, "error")
             existing = {"id": firewall_id, "name": name, "type": gateway_type, "enabled": enabled, "config": config}
+    from pyfrc2g_web import zones
+
+    settings = db().settings()
+    gateway = _gateway_of(existing["id"]) if existing and existing.get("id") else None
+    zone_rows = zones.rows(fwopts.options(existing)["zone_levels"] if existing else "",
+                           zones.known(db(), [gateway]) if gateway else {})
     return render_template("admin/firewall_form.html", fw=_firewall_view(existing), types=FIREWALL_TYPES,
-                           test=test, settings=db().settings())
+                           test=test, settings=settings, zone_rows=zone_rows,
+                           inherited=fwopts.zone_levels(None, settings))
 
 
 @bp.route("/firewalls/<int:firewall_id>/delete", methods=["POST"])
@@ -179,14 +190,30 @@ def delete_firewall(firewall_id):
 # Settings
 # ---------------------------------------------------------------------------
 
+def apply_zone_levels(names, user_id):
+    """
+    Apply changed trust zones at once: the ZONE_TRUST findings are computed again from the stored zone matrices
+    (dashboard, score) and the reports are regenerated in the background. Return the run id, or None.
+    """
+    from pyfrc2g_web import exceptions as accepted
+    from pyfrc2g_web import zones
+
+    zones.refresh(db(), names)
+    return accepted.regenerate(current_app, db(), names, user_id, "Reports updated for the trust zones")
+
+
 @bp.route("/settings", methods=["GET", "POST"])
 @admin_required
 def settings():
     """Global settings: schedule, retention, analysis thresholds and compliance policy."""
     from pyfrc2g.analysis.policy import PolicyError, parse_policy
+    from pyfrc2g.analysis.zones import ZoneError, parse_lines
     from pyfrc2g.config import parse_duration
 
+    from pyfrc2g_web import zones
+
     values = db().settings()
+    previous_zones = values.get("zone_levels") or ""
     if request.method == "POST":
         form, errors = request.form, []
         schedule = form.get("schedule", "").strip()
@@ -218,7 +245,12 @@ def settings():
             "verify_ssl": form.get("verify_ssl") == "1", "policy": policy,
             "automatic_rules": form.get("automatic_rules") == "1",
             "change_windows": form.get("change_windows", "").strip()[:1000],
+            "zone_levels": fwopts.zone_levels_text(form),
         }
+        try:
+            parse_lines(new["zone_levels"])
+        except ZoneError as e:
+            errors.append(f"Trust zones: {e}")
         try:
             from pyfrc2g_web import windows
 
@@ -235,9 +267,15 @@ def settings():
             message = "Settings saved."
             if policy.strip():
                 message += f" Compliance policy: {count} rule(s)."
+            run_id = None
+            if new["zone_levels"] != previous_zones.strip():
+                run_id = apply_zone_levels(None, g.user["id"])
+                message += " Trust zones applied to the stored analyses" \
+                           + ("; the reports are being regenerated." if run_id else ".")
             flash(message, "ok")
-            return redirect(url_for("admin.settings"))
-    return render_template("admin/settings.html", s=values)
+            return redirect(url_for("main.run", run_id=run_id) if run_id else url_for("admin.settings"))
+    return render_template("admin/settings.html", s=values,
+                           zone_rows=zones.rows(values.get("zone_levels") or "", zones.known(db())))
 
 
 @bp.route("/settings/policy-example")

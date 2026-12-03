@@ -1,0 +1,12 @@
+# Trust zones: how much each zone (interface) of the firewall is trusted. Traffic that a rule lets go from a zone to
+# a MORE trusted one is reported as a ZONE_TRUST finding (see HOW_IT_WORKS.md). A zone not listed here is ignored.
+# Usage: pyfrc2g --backup config.xml --zones zones.yml
+#
+# Levels, from the least to the most trusted: low, medium, high, critical.
+# Zones are named as in the reports (the description of the interface, e.g. DMZ, LAN); the interface id (opt1) works too.
+# The Internet side (WAN) is not a zone here: see the WAN_EXPOSED check.
+zones:
+  DMZ: low          # servers reachable from the Internet
+  GUEST: low        # guest Wi-Fi
+  LAN: high         # users
+  SERVERS: critical # databases, administration

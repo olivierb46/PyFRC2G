@@ -27,7 +27,7 @@ def engine_list(exceptions):
             for e in exceptions if e.get("status", "approved") == "approved"]
 
 
-def apply(data, exceptions, gateway, today=None):
+def apply(data, exceptions, gateway, today=None, force=False):
     """
     Split data["audit_all"] (every finding; seeded from data["audit"] on the first call) into
     data["audit"] (active) and data["accepted"], and recompute severities and risk. Return data.
@@ -36,7 +36,7 @@ def apply(data, exceptions, gateway, today=None):
     if everything is None:
         everything = data["audit_all"] = list(data.get("audit") or [])
     active, accepted = split(everything, engine_list(exceptions), gateway, today)
-    changed = bool(accepted) or bool(data.get("_excepted"))
+    changed = force or bool(accepted) or bool(data.get("_excepted"))
     data["audit"], data["accepted"], data["_excepted"] = active, accepted, bool(accepted)
     data["severities"] = {s: n for s in SEVERITIES if (n := sum(1 for f in active if f.get("SEVERITY") == s))}
     if changed and data.get("risk"):
@@ -193,10 +193,9 @@ def regeneration_sources(db, gateway_names=None):
     return sources
 
 
-def regenerate(app, db, gateway_names, user_id):
+def regenerate(app, db, gateway_names, user_id, label="Reports updated for the accepted risks"):
     """Queue the regeneration of the reports. Return the run id, or None when there is nothing to do."""
     sources = regeneration_sources(db, gateway_names)
     if not sources or getattr(app, "runner", None) is None:
         return None
-    label = "Reports updated for the accepted risks"
     return app.runner.submit("manual", label, sources, user_id)

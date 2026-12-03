@@ -152,6 +152,8 @@ DEFAULT_SETTINGS = {
     "notify_drift": 10,
     # Frameworks added by the administrators on the Compliance page (see frameworks.py).
     "custom_frameworks": "",
+    # Trust level of each zone, lines "NAME = low|medium|high|critical" (see zones.py); a firewall can override.
+    "zone_levels": "",
     # Rules not reviewed for this many months are "overdue" in the rule review page (0 = no review).
     "review_months": 12,
     # Maintenance windows (see windows.py) applying to the firewalls without their own; empty = no control.

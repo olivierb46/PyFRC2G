@@ -17,14 +17,14 @@ A check is an engine check name, or POLICY:<id> for a rule of the compliance pol
 import fnmatch
 import re
 
-KNOWN_CHECKS = ("ANY_ANY", "WAN_EXPOSED", "SHADOWED", "REDUNDANT", "PARTIAL_OVERLAP", "DISABLED", "NO_DESCRIPTION",
-                "UNUSED", "NO_RECENT_TRAFFIC")
+KNOWN_CHECKS = ("ANY_ANY", "WAN_EXPOSED", "ZONE_TRUST", "SHADOWED", "REDUNDANT", "PARTIAL_OVERLAP", "DISABLED",
+                "NO_DESCRIPTION", "UNUSED", "NO_RECENT_TRAFFIC")
 MAX_FRAMEWORKS, MAX_CONTROLS, MAX_CHECKS = 10, 60, 20
 _CHECK = re.compile(r"^[A-Z][A-Z0-9_]*$|^POLICY:[\w.*-]{1,64}$")
 _NAME = re.compile(r"^[\w][\w .:()/+-]{0,59}$", re.UNICODE)
 
 HYGIENE = ("SHADOWED", "REDUNDANT", "PARTIAL_OVERLAP", "DISABLED", "UNUSED", "NO_RECENT_TRAFFIC")
-EXPOSURE = ("ANY_ANY", "WAN_EXPOSED")
+EXPOSURE = ("ANY_ANY", "WAN_EXPOSED", "ZONE_TRUST")
 
 # framework -> [(control id, title, checks)]
 FRAMEWORKS = {

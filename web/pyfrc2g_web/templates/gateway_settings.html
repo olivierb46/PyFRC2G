@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf %}
+{% from "macros.html" import csrf, zone_table %}
 {% block title %}Settings of {{ gw.name }}{% endblock %}
 {% macro choice(name, options, current) %}
 <select id="{{ name }}" name="{{ name }}">{% for value, label in options %}<option value="{{ value }}" {{ 'selected' if current == value }}>{{ label }}</option>{% endfor %}</select>
@@ -10,7 +10,8 @@
 
 <form method="post" autocomplete="off">{{ csrf() }}
 
-<div class="card section"><h2>1. Analysis</h2>
+<details class="advanced section"><summary>Advanced options <span class="muted">IP version, NAT, audit ports, compliance policy, reports and CISO Assistant: the defaults suit most files</span></summary>
+<div class="card section"><h2>Analysis</h2>
   <div class="grid cols-3">
     <div><label for="ip_version">IP version</label>{{ choice("ip_version", [("", "IPv4 and IPv6"), ("4", "IPv4 only"), ("6", "IPv6 only")], o.ip_version or "") }}</div>
     {% if gw.gateway_type == "opnsense" %}
@@ -20,7 +21,7 @@
   </div>
 </div>
 
-<div class="card section"><h2>2. Audit</h2>
+<div class="card section"><h2>Audit</h2>
   <div class="grid cols-2">
     <div><label for="wan_interfaces">Internet-facing interfaces</label>
       <input type="text" id="wan_interfaces" name="wan_interfaces" value="{{ (o.wan_interfaces or [])|join(', ') }}" placeholder="global: {{ settings.wan_interfaces|join(', ') }}"></div>
@@ -31,13 +32,16 @@
     <div><label for="sensitive_ports">Sensitive ports</label>
       <input type="text" id="sensitive_ports" name="sensitive_ports" value="{{ (o.sensitive_ports or [])|join(', ') }}" placeholder="global: {{ settings.sensitive_ports|join(', ') }}"></div>
   </div>
+  <label>Trust zones of this firewall</label>
+  {{ zone_table(zone_rows, inherited) }}
+  <div class="help">The trust level of each zone: <b>low</b> (DMZ, guests), <b>medium</b>, <b>high</b> (LAN) or <b>critical</b> (servers). <i>global</i> keeps the level of Administration &gt; Settings. Traffic towards a more trusted zone becomes a <code>ZONE_TRUST</code> finding. The zones come from the analyses of this firewall; add one by name before its first analysis. Saving applies the levels at once.</div>
   <label for="policy_mode">Compliance policy</label>
   {{ choice("policy_mode", [("global", "Global policy" ~ (" (none defined)" if not settings.policy.strip() else "")), ("own", "Policy of this firewall"), ("none", "No policy")], o.policy_mode or "global") }}
   <div data-when="policy_mode:own"><textarea class="tall" id="policy" name="policy" spellcheck="false">{{ o.policy or '' }}</textarea>
     <div class="help"><a href="{{ url_for('admin.policy_example') }}" target="_blank" rel="noopener">Commented example</a>.</div></div>
 </div>
 
-<div class="card section"><h2>3. Reports and CISO Assistant</h2>
+<div class="card section"><h2>Reports and CISO Assistant</h2>
   <div class="grid cols-2">
     <div><label for="view">Graphs in the PDF report</label>
       {{ choice("view", [("all", "Rules and zones"), ("rules", "Rules (flows per rule)"), ("zones", "Zones (network view)")], o.view or "all") }}
@@ -59,7 +63,9 @@
   </div>
 </div>
 
-<div class="card section"><h2>4. Organisation</h2>
+</details>
+
+<div class="card section"><h2>Organisation</h2>
   <div class="grid cols-3">
     <div><label for="site">Site</label><input type="text" id="site" name="site" maxlength="64" value="{{ o.site or '' }}"></div>
     <div><label for="owner">Owner</label><input type="text" id="owner" name="owner" maxlength="64" value="{{ o.owner or '' }}"></div>

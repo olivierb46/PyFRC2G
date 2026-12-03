@@ -195,8 +195,9 @@ def apply_settings(settings):
     cfg.CISO_TOKEN = "<CISO_ASSISTANT_TOKEN>"
 
 
-def _args(work, extra=(), policy=""):
-    """Engine arguments; policy: a YAML text or a list of YAML texts (their policies are added up)."""
+def _args(work, extra=(), policy="", zones=None):
+    """Engine arguments; policy: a YAML text or a list of YAML texts (their policies are added up);
+    zones: {zone: trust level} (see pyfrc2g.analysis.zones)."""
     from pyfrc2g.analysis.policy import PolicyError, parse_policy
     from pyfrc2g.cli import parse_args
 
@@ -211,6 +212,7 @@ def _args(work, extra=(), policy=""):
             except PolicyError as e:
                 raise JobError(f"invalid compliance policy: {e}") from e
     args.policies = policies or None
+    args.zones = dict(zones) if zones else None
     return args
 
 
@@ -494,7 +496,7 @@ def _load_api_source(db, settings, source, work):
     extra = fwopts.arguments(opts, firewall["type"], settings)
     if source.get("force"):
         extra.append("--force")
-    args = _args(work, extra, fwopts.policy_texts(opts, settings))
+    args = _args(work, extra, fwopts.policy_texts(opts, settings), fwopts.zone_levels(opts, settings))
     loaded, _ = load_job(target, args, from_backup=False)
     if loaded is None:
         raise JobError(f"{firewall['name']}: rules could not be retrieved (see the log)")
@@ -597,7 +599,9 @@ def _run_sources(state, run_id, sources, settings, prefetched, exit_code, gatewa
                 extra = ["--format", upload["format"]]
                 if not settings.get("automatic_rules", True):
                     extra.append("--no-automatic-rules")
-                args = _args(work, extra, settings.get("policy"))
+                from pyfrc2g_web import fwopts
+
+                args = _args(work, extra, settings.get("policy"), fwopts.zone_levels(None, settings))
                 name = source.get("name") or None
                 loaded = load_backup_file(path, args, gateway_name_override=name,
                                           default_name=base_name(upload["filename"]))
@@ -619,7 +623,8 @@ def _run_sources(state, run_id, sources, settings, prefetched, exit_code, gatewa
                     opts = fwopts.options({"config": {**((known or {}).get("options") or {}), **hints}})
                     extra = ["--format", upload["format"],
                              *fwopts.arguments(opts, loaded[0].gateway_type, settings)]
-                    args = _args(work, extra, fwopts.policy_texts(opts, settings))
+                    args = _args(work, extra, fwopts.policy_texts(opts, settings),
+                                 fwopts.zone_levels(opts, settings))
                     loaded = load_backup_file(path, args, gateway_name_override=name,
                                               default_name=base_name(upload["filename"]),
                                               target=fwopts.backup_target(opts))

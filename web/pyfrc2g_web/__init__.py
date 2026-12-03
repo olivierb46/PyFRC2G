@@ -15,9 +15,9 @@ import os
 import sys
 from datetime import timedelta
 
-__version__ = "1.3.0"
-MIN_ENGINE_VERSION = (2, 3, 0)
-ENGINE_URL = "git+https://github.com/olivierb46/PyFRC2G.git@v2.3.0#subdirectory=engine"
+__version__ = "1.4.0"
+MIN_ENGINE_VERSION = (2, 4, 0)
+ENGINE_URL = "git+https://github.com/olivierb46/PyFRC2G.git@v2.4.0#subdirectory=engine"
 
 WEB_PACKAGES = (("flask", "flask"), ("cryptography", "cryptography"))
 

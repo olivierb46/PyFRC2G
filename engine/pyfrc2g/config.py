@@ -39,6 +39,7 @@ GATEWAY_NAME = "<GW_NAME>"  # Display name for gateway (used in labels).
 #       hits ("api" to read pfSense rule counters through the REST API command prompt,
 #             or a path to a "pfctl -vvsr" output file), hits_file (alias of the path form),
 #       timeout (API requests, seconds), interface_labels ({"opt1": "DMZ"}),
+#       zones ({zone: low|medium|high|critical}, trust zones: see analysis/zones.py)
 #       wan_interfaces / admin_ports / sensitive_ports / unused_days (override the audit
 #       settings below), meta ({"Site": "Paris", "Owner": "..."}: shown in the reports).
 # Values like "${FW_PARIS_TOKEN}" are read from the environment / .env file.
@@ -351,6 +352,8 @@ class Config:
         self.admin_ports = set(target.get("admin_ports") or ADMIN_PORTS)
         self.sensitive_ports = set(target.get("sensitive_ports") or SENSITIVE_PORTS)
         self.unused_days = _positive_int(target.get("unused_days")) or UNUSED_DAYS
+        # {zone: trust level} of this firewall (adds to --zones), see analysis/zones.py.
+        self.zones = {str(k): str(v).strip().lower() for k, v in (target.get("zones") or {}).items()}
         self.risk_weights = dict(RISK_WEIGHTS)
 
         self.csv_fieldnames = CSV_FIELDNAMES

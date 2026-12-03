@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf, badge %}
+{% from "macros.html" import csrf, badge, zone_table %}
 {% block title %}{{ fw.name if fw and fw.id else "New firewall" }}{% endblock %}
 {% macro secret(name, label, help) %}
 <label for="{{ name }}">{{ label }}</label>
@@ -24,7 +24,7 @@
 <form method="post" autocomplete="off">{{ csrf() }}
 
 <!-- 1. Connection -->
-<div class="card section"><h2>1. Connection</h2>
+<div class="card section"><h2>Connection</h2>
   <div class="grid cols-2">
     <div><label for="name">Name</label><input type="text" id="name" name="name" value="{{ o.name or '' }}" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,62}">
       <div class="help">Used as the firewall name in the reports.</div></div>
@@ -49,8 +49,9 @@
   <label class="check mt"><input type="checkbox" name="enabled" value="1" {{ 'checked' if not fw or fw.enabled }}> Enabled (scheduled analyses and "Analyse all")</label>
 </div>
 
+<details class="advanced section"><summary>Advanced options <span class="muted">interfaces to analyse, audit ports, schedule, reports and CISO Assistant: the defaults suit most firewalls</span></summary>
 <!-- 2. Scope -->
-<div class="card section"><h2>2. Scope of the analysis</h2>
+<div class="card section"><h2>Scope of the analysis</h2>
   <label>Interfaces</label>
   {% if o.detected_interfaces %}
   <div class="checks">{% for i in o.detected_interfaces %}<label class="check"><input type="checkbox" name="interfaces_choice" value="{{ i.id }}" {{ 'checked' if i.id in o.interfaces }}> {{ i.name }} <span class="muted mono">{{ i.id }}</span></label>{% endfor %}</div>
@@ -80,7 +81,7 @@
 </div>
 
 <!-- 3. Audit -->
-<div class="card section"><h2>3. Audit</h2>
+<div class="card section"><h2>Audit</h2>
   <div class="grid cols-2">
     <div><label for="wan_interfaces">Internet-facing interfaces</label>
       <input type="text" id="wan_interfaces" name="wan_interfaces" value="{{ (o.wan_interfaces or [])|join(', ') }}" placeholder="global: {{ settings.wan_interfaces|join(', ') }}">
@@ -92,6 +93,9 @@
     <div><label for="sensitive_ports">Sensitive ports</label>
       <input type="text" id="sensitive_ports" name="sensitive_ports" value="{{ (o.sensitive_ports or [])|join(', ') }}" placeholder="global: {{ settings.sensitive_ports|join(', ') }}"></div>
   </div>
+  <label>Trust zones of this firewall</label>
+  {{ zone_table(zone_rows, inherited) }}
+  <div class="help">The trust level of each zone: <b>low</b> (DMZ, guests), <b>medium</b>, <b>high</b> (LAN) or <b>critical</b> (servers). <i>global</i> keeps the level of Administration &gt; Settings. Traffic towards a more trusted zone becomes a <code>ZONE_TRUST</code> finding. The zones come from the analyses of this firewall; add one by name before its first analysis. Saving applies the levels at once.</div>
   <label for="policy_mode">Compliance policy</label>
   {{ choice("policy_mode", [("global", "Global policy" ~ (" (none defined)" if not settings.policy.strip() else "")), ("own", "Policy of this firewall"), ("none", "No policy")], o.policy_mode or "global") }}
   <div data-when="policy_mode:own"><textarea class="tall" id="policy" name="policy" spellcheck="false" placeholder="policies:&#10;  - id: no-rdp-from-wan&#10;    severity: CRITICAL&#10;    match: {interface: wan, action: pass, port: 3389}">{{ o.policy or '' }}</textarea>
@@ -99,7 +103,7 @@
 </div>
 
 <!-- 4. Schedule -->
-<div class="card section"><h2>4. Schedule and history</h2>
+<div class="card section"><h2>Schedule and history</h2>
   <div class="grid cols-3">
     <div><label for="schedule_mode">Automatic analysis</label>
       {{ choice("schedule_mode", [("global", "Global schedule (" ~ (settings.schedule or "disabled") ~ ")"), ("custom", "Own interval"), ("manual", "Manual only")], o.schedule_mode or "global") }}</div>
@@ -111,7 +115,7 @@
 </div>
 
 <!-- 5. Reports -->
-<div class="card section"><h2>5. Reports and CISO Assistant</h2>
+<div class="card section"><h2>Reports and CISO Assistant</h2>
   <div class="grid cols-2">
     <div><label for="view">Graphs in the PDF report</label>
       {{ choice("view", [("all", "Rules and zones"), ("rules", "Rules (flows per rule)"), ("zones", "Zones (network view)")], o.view or "all") }}
@@ -133,8 +137,10 @@
   </div>
 </div>
 
+</details>
+
 <!-- 6. Organisation -->
-<div class="card section"><h2>6. Organisation</h2>
+<div class="card section"><h2>Organisation</h2>
   <div class="grid cols-3">
     <div><label for="site">Site</label><input type="text" id="site" name="site" maxlength="64" value="{{ o.site or '' }}" placeholder="e.g. Paris"></div>
     <div><label for="owner">Owner</label><input type="text" id="owner" name="owner" maxlength="64" value="{{ o.owner or '' }}" placeholder="team or person in charge"></div>

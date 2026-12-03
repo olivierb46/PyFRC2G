@@ -3,7 +3,7 @@
 {% block title %}Simulate a rule{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Simulate a rule</h1>
-<div class="sub">Add a rule to the stored rules of a firewall and see what the audit says about the result. Nothing is sent to the firewall.</div></div></div>
+<div class="sub">Add a rule to the stored rules of a firewall and see what the audit says about the result, trust zones included (a rule from a low-trust zone to a more trusted one is a finding). Nothing is sent to the firewall.</div></div></div>
 <form class="card" method="get">
   <div class="grid cols-3">
     <div><label for="s-fw">Firewall</label><select id="s-fw" name="firewall" data-autosubmit><option value="">Choose…</option>{% for g in gateways %}<option {{ 'selected' if g.name == form.firewall }}>{{ g.name }}</option>{% endfor %}</select></div>

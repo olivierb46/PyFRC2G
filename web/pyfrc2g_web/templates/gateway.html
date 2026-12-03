@@ -112,10 +112,10 @@
 
 {% elif tab == "matrix" %}
 {% if data.matrix %}
-<div class="table-wrap"><table class="matrix"><thead><tr><th>From \ To</th>{% for d in data.matrix.destinations %}<th>{{ d }}</th>{% endfor %}</tr></thead>
-<tbody>{% for s in data.matrix.sources %}<tr><td>{{ s }}</td>{% for d in data.matrix.destinations %}{% set cell = data.matrix.cells.get(s ~ "|" ~ d, ["", ""]) %}
+<div class="table-wrap"><table class="matrix"><thead><tr><th>From \ To</th>{% for d in data.matrix.destinations %}<th>{{ d }}{% if zone_levels.get(d|lower) %}<br><small class="trust {{ zone_levels[d|lower] }}">{{ zone_levels[d|lower] }} trust</small>{% endif %}</th>{% endfor %}</tr></thead>
+<tbody>{% for s in data.matrix.sources %}<tr><td>{{ s }}{% if zone_levels.get(s|lower) %}<br><small class="trust {{ zone_levels[s|lower] }}">{{ zone_levels[s|lower] }} trust</small>{% endif %}</td>{% for d in data.matrix.destinations %}{% set cell = data.matrix.cells.get(s ~ "|" ~ d, ["", ""]) %}
 <td class="{{ 'same' if cell[0] == '-' else cell[0] }}" title="{{ cell[1] }}">{{ cell[0] }}{% if cell[0] == "PARTIAL" %}<small>{{ cell[1] }}</small>{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
-<p class="muted small">IPv4. ALLOWED: all traffic allowed by one rule · PARTIAL: some hosts or services only ('?' = alias or interface not fully resolved) · BLOCKED: no pass rule. Hover a cell for details.</p>
+<p class="muted small">IPv4. ALLOWED: all traffic allowed by one rule · PARTIAL: some hosts or services only ('?' = alias or interface not fully resolved) · BLOCKED: no pass rule. Hover a cell for details.{% if zone_levels %} Traffic towards a more trusted zone is a <code>ZONE_TRUST</code> finding (Audit tab).{% else %} Give each zone a trust level (<a href="{{ url_for('admin.settings') if can('manage') else '#' }}">Administration &gt; Settings</a>) to audit the traffic towards more trusted zones.{% endif %}</p>
 {% else %}<div class="card empty">The zone matrix is available for pfSense, OPNsense, FortiGate and nfSensei.</div>{% endif %}
 
 {% elif tab == "usage" %}

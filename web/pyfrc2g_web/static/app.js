@@ -57,6 +57,13 @@
     });
   });
 
+  // A field that fails the browser validation inside a closed <details> would block the form without a message:
+  // open it so that the field can be seen.
+  document.addEventListener("invalid", function (event) {
+    var details = event.target.closest && event.target.closest("details");
+    while (details) { details.open = true; details = details.parentElement && details.parentElement.closest("details"); }
+  }, true);
+
   // <button data-print>: print the page (the menu and the buttons are hidden by the print style).
   document.querySelectorAll("[data-print]").forEach(function (button) {
     button.addEventListener("click", function () { window.print(); });

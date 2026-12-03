@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf %}
+{% from "macros.html" import csrf, zone_table %}
 {% block title %}Settings{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Settings</h1><div class="sub">Stored encrypted in the database; applied to the next analysis.</div></div></div>
@@ -32,6 +32,12 @@
     <input type="number" id="unused_days" name="unused_days" min="1" value="{{ s.unused_days }}">
   </div>
 </div>
+<div class="card section"><h2>Trust zones</h2>
+  <p class="muted">How much each zone (interface) is trusted, <b>set before the analysis</b>: <b>low</b> (DMZ, guests, Wi-Fi), <b>medium</b>, <b>high</b> (internal LAN) or <b>critical</b> (servers, administration). Traffic that a rule lets go from a zone to a <b>more trusted</b> one becomes a <code>ZONE_TRUST</code> finding; coming from a low zone it counts one level higher. A zone left <i>not set</i> is ignored; the Internet side is covered by the WAN exposure check.</p>
+  {{ zone_table(zone_rows) }}
+  <div class="help">The zones come from the analyses of your firewalls (pfSense, OPNsense, FortiGate, nfSensei); add one by name before its first analysis. A firewall can set its own levels in its settings. Saving applies the levels at once to the stored analyses.</div>
+</div>
+<details class="advanced section"><summary>Advanced options <span class="muted">maintenance windows and compliance policy: optional</span></summary>
 <div class="card section"><h2>Maintenance windows</h2>
   <label for="change_windows">Windows when changes are expected</label>
   <textarea id="change_windows" name="change_windows" rows="3" maxlength="1000" spellcheck="false" placeholder="mon-fri 22:00-06:00&#10;sat,sun 00:00-24:00">{{ s.change_windows }}</textarea>
@@ -42,6 +48,7 @@
   <a href="{{ url_for('admin.policy_example') }}" target="_blank" rel="noopener">Commented example</a>.</p>
   <textarea class="tall" id="policy" name="policy" spellcheck="false" placeholder="policies:&#10;  - id: no-rdp-from-wan&#10;    description: RDP must never be reachable from the Internet&#10;    severity: CRITICAL&#10;    match: {interface: wan, action: pass, port: 3389}">{{ s.policy }}</textarea>
 </div>
+</details>
 <div class="form-actions"><button class="btn">Save settings</button></div>
 </form>
 {% endblock %}

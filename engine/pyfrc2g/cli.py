@@ -126,6 +126,22 @@ def load_exceptions_file(args):
     return True
 
 
+def load_zones_file(args):
+    """Load the trust zones file into args.zones. Returns False on error."""
+    from pyfrc2g.analysis.zones import ZoneError, load_zones
+
+    args.zones = None
+    path = getattr(args, "zones_file", None)
+    if not path:
+        return True
+    try:
+        args.zones = load_zones(path)
+    except (OSError, ZoneError) as e:
+        logging.error(f"Cannot load trust zones {path}: {e}")
+        return False
+    return True
+
+
 def load_policies(args):
     """Load the compliance policy file into args.policies. Returns False on error."""
     from pyfrc2g import config as cfg
@@ -170,7 +186,8 @@ def run(args):
     if not ok:
         print(err, file=sys.stderr)
         return 1
-    if not apply_settings(args) or not load_policies(args) or not load_exceptions_file(args):
+    if (not apply_settings(args) or not load_policies(args) or not load_exceptions_file(args)
+            or not load_zones_file(args)):
         return 2
 
     from graphviz import ExecutableNotFound
@@ -278,6 +295,9 @@ def parse_args(argv=None):
     audit.add_argument("--exceptions", metavar="FILE", dest="exceptions_file",
                        help="Accepted risks file (YAML or JSON): justified findings left out of the audit "
                             "and of the risk score, listed apart in the reports")
+    audit.add_argument("--zones", metavar="FILE", dest="zones_file",
+                       help="Trust zones file (YAML or JSON: zone: low | medium | high | critical): traffic towards a "
+                            "more trusted zone becomes a ZONE_TRUST finding")
     audit.add_argument("--hits", metavar="FILE",
                        help="Rule hit counters: 'pfctl -vvsr' output file, or 'api' (pfSense REST API "
                             "command prompt); OPNsense counters are read from the API automatically")

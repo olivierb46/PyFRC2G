@@ -296,7 +296,16 @@ def gateway(name):
                  "folder_origin": ciso.folder_origin(settings, gw, opts["site"]), "site": opts["site"],
                  "changes": ciso.changes_evidence_for(settings, opts),
                  "uploads": db().ciso_uploads(gateway=gw["name"], limit=20)}
+    zone_levels = {}
+    if tab == "matrix" and analysis:
+        from pyfrc2g.analysis.zones import resolve_levels
+
+        from pyfrc2g_web import zones
+
+        zone_levels = resolve_levels(zones.gateway_levels(db(), gw),
+                                     ((analysis["data"].get("maps") or {}).get("interface_map")))
     return render_template("gateway.html", gw=gw, tab=tab, tabs=TABS, analyses=analyses, analysis=analysis,
+                           zone_levels=zone_levels,
                            ciso=ciso_info,
                            data=analysis["data"] if analysis else None, artifacts=artifacts,
                            history=db().score_history(gw["id"], 60),
@@ -453,6 +462,11 @@ def gateway_settings(name):
         values = fwopts.parse_form(request.form, old, errors, backup=True)
         if not errors:
             db().set_gateway_options(gw["id"], values)
+            if values.get("zone_levels", "") != (old.get("zone_levels") or ""):
+                from pyfrc2g_web.admin import apply_zone_levels
+
+                apply_zone_levels({name}, g.user["id"])
+                flash("Trust zones applied: the findings are updated, the reports are being regenerated.", "ok")
             db().add_event(g.user["username"], "gateway settings updated", name)
             if request.form.get("analyse") == "1" and gw.get("upload_id"):
                 flash(f"Settings of {name} saved.", "ok")
@@ -464,7 +478,12 @@ def gateway_settings(name):
         for error in errors:
             flash(error, "error")
         old = dict(old, **{k: v for k, v in values.items()})
-    return render_template("gateway_settings.html", gw=gw, o=old, settings=db().settings())
+    from pyfrc2g_web import zones
+
+    settings = db().settings()
+    return render_template("gateway_settings.html", gw=gw, o=old, settings=settings,
+                           zone_rows=zones.rows(old.get("zone_levels") or "", zones.known(db(), [gw])),
+                           inherited=fwopts.zone_levels(None, settings))
 
 
 @bp.route("/firewalls/<name>/delete", methods=["POST"])
@@ -1005,7 +1024,7 @@ def flows():
 def simulate_rule():
     """What if this rule was added to a firewall? The audit of the stored rules, before and after."""
     from pyfrc2g_web import flows as flow_search
-    from pyfrc2g_web import simulate
+    from pyfrc2g_web import simulate, zones
 
     gateways = access.visible_gateways(db())
     names = ("firewall", "interface", "action", "source", "destination", "protocol", "port", "position", "comment")
@@ -1018,7 +1037,8 @@ def simulate_rule():
     if request.args.get("run") and data:
         position = int(form["position"]) if form["position"].isascii() and form["position"].isdigit() else None
         try:
-            result = simulate.run(data, db().settings(), form["interface"], form, position)
+            result = simulate.run(data, db().settings(), form["interface"], form, position,
+                                  zones.gateway_levels(db(), gw))
         except (simulate.SimulationError, flow_search.FlowError) as e:
             error = str(e)
         else:

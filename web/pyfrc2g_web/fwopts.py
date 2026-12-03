@@ -27,6 +27,7 @@ DEFAULTS = {
     "ciso_evidence_id": "", "ciso_folder_id": "", "ciso_changes_evidence_id": "", "ciso_auto": "default",
     "view": "all", "nfsensei_config": "running", "raster": False, "excel": True, "svg": True,
     "description": "", "site": "", "owner": "", "tags": [], "environment": "",
+    "zone_levels": "",  # Trust levels of the zones of this firewall, added to (and winning over) the global ones.
     "change_windows": "",  # Maintenance windows (see windows.py); empty = the global ones.
 }
 _ID = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
@@ -153,6 +154,13 @@ def parse_form(form, old, errors, backup=False):
         windows.parse(change_windows)
     except ValueError as e:
         errors.append(f"Maintenance windows: {e}")
+    zone_levels = zone_levels_text(form)
+    try:
+        from pyfrc2g.analysis.zones import parse_lines
+
+        parse_lines(zone_levels)
+    except ValueError as e:
+        errors.append(f"Trust zones: {e}")
     tags = list(dict.fromkeys(split_list(form.get("tags", ""))))
     if any(not _TAG.match(t) for t in tags):
         errors.append("Tags: letters, digits, spaces, '.', ':', '_' or '-' (32 characters max).")
@@ -181,6 +189,7 @@ def parse_form(form, old, errors, backup=False):
         site=form.get("site", "").strip()[:64],
         owner=form.get("owner", "").strip()[:64],
         change_windows=change_windows,
+        zone_levels=zone_levels,
         tags=tags,
     )
     if backup:
@@ -254,6 +263,37 @@ def policy_texts(opts, settings):
         if scoped.get("name") and scoped["name"] in ([wanted] if isinstance(wanted, str) else wanted):
             texts.append(scoped.get("policy") or "")
     return texts
+
+
+def zone_levels_text(form):
+    """
+    The trust zones of a form as lines "NAME = level". The form has one line per zone (zone_name / zone_level,
+    in parallel) and a line to add a zone (zone_new_name / zone_new_level); a plain text field zone_levels is
+    accepted too. A zone without a level is left out.
+    """
+    if "zone_name" not in form and "zone_new_name" not in form:
+        return form.get("zone_levels", "").strip()[:3000]
+    pairs = list(zip(form.getlist("zone_name"), form.getlist("zone_level")))
+    pairs.append((form.get("zone_new_name", ""), form.get("zone_new_level", "")))
+    chosen = {}
+    for name, level in pairs:
+        name, level = name.strip(), level.strip().lower()
+        if name and level:
+            chosen[name] = level  # The last one wins for the same name.
+    return "\n".join(f"{name} = {level}" for name, level in chosen.items())[:3000]
+
+
+def zone_levels(opts, settings):
+    """{zone (lower case): trust level} of a firewall: the global lines, then its own (which win). opts may be None."""
+    from pyfrc2g.analysis.zones import ZoneError, parse_lines
+
+    merged = {}
+    for text in (settings.get("zone_levels"), (opts or {}).get("zone_levels")):
+        try:
+            merged.update({name.lower(): level for name, level in parse_lines(text or "").items()})
+        except ZoneError:
+            pass  # Validated when saved; an old invalid text counts as nothing.
+    return merged
 
 
 def schedule_interval(opts, settings):

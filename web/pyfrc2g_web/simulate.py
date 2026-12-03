@@ -13,7 +13,9 @@ from types import SimpleNamespace
 from pyfrc2g.analysis import risk
 from pyfrc2g.analysis.audit import audit_rules
 from pyfrc2g.analysis.exceptions import rule_key
-from pyfrc2g.model.rules import interface_of
+from pyfrc2g.analysis.matrix import build_matrix
+from pyfrc2g.analysis.zones import trust_findings
+from pyfrc2g.model.rules import interface_names, interface_of
 
 from pyfrc2g_web import flows
 
@@ -43,9 +45,25 @@ def _config(data, settings):
                            wan_interfaces=list(settings.get("wan_interfaces") or ["wan"]))
 
 
-def _rows(data):
-    """Copies of the stored rules (the audit works on dicts it may complete)."""
-    return [dict(r) for r in data.get("rules") or []]
+def _ifaces_of(group, interface_map):
+    """Interface ids of a GATEWAY value ('fw/DMZ' -> {'opt1'}): the stored rows keep the names shown, not the ids."""
+    by_label = {str(label).lower(): str(iface).lower() for iface, label in (interface_map or {}).items()}
+    return {by_label.get(name, name) for name in interface_names(group)}
+
+
+def _rows(data, with_interfaces=False):
+    """
+    Copies of the stored rules (the audit works on dicts it may complete). The zone matrix needs the interface of
+    each rule, which the stored rules do not keep (only their display name): `with_interfaces` restores it
+    (floating rules, whose interfaces are not stored, apply to every interface).
+    """
+    rows = [dict(r) for r in data.get("rules") or []]
+    if with_interfaces:
+        interface_map = (data.get("maps") or {}).get("interface_map")
+        for row in rows:
+            if str(row.get("FLOATING") or "") not in ("True", "1"):
+                row["_IFACES"] = _ifaces_of(row.get("GATEWAY"), interface_map)
+    return rows
 
 
 def _proposed_row(group, rule):
@@ -71,8 +89,13 @@ def _insert(rows, row, position):
     return at
 
 
-def _audit(rows, config):
+def _audit(rows, config, zones=None, data=None):
+    """The audit findings of the rules, with the trust zones of the firewall when there are any."""
     findings = audit_rules(rows, config)
+    if zones:
+        matrix = build_matrix(rows, config.gateway_type)
+        findings += trust_findings(matrix, zones, (data or {}).get("gateway") or "",
+                                   ((data or {}).get("maps") or {}).get("interface_map"))
     return [f for f in findings if f.get("CHECK") not in IGNORED and not f["CHECK"].startswith("POLICY")]
 
 
@@ -85,11 +108,12 @@ def _pick(findings, keys):
     return [next(f for f in findings if _key(f) == key) for key in keys]
 
 
-def run(data, settings, interface, rule, position=None):
+def run(data, settings, interface, rule, position=None, zones=None):
     """Simulate adding `rule` to `interface`, at `position` (1-based, None = last).
 
     Return {"new", "gone", "order", "score_before", "score_after", "warning"}: the findings that appear and those
     that disappear (audit findings), the order the rule gets, and the risk score before and after.
+    `zones` = {zone: trust level} of the firewall: traffic towards a more trusted zone is then part of the audit.
     Raises SimulationError (or flows.FlowError when an analysis holds the engine for too long).
     """
     names = ("action", "source", "destination", "protocol", "port", "comment")
@@ -109,10 +133,13 @@ def run(data, settings, interface, rule, position=None):
         raise SimulationError(f"Too many rules to simulate ({MAX_RULES} at most).")
     config = _config(data, settings)
     with flows.maps_installed(data):
-        before = _audit(_rows(data), config)
-        rows = _rows(data)
-        order = _insert(rows, _proposed_row(group, rule), position)
-        after = _audit(rows, config)
+        before = _audit(_rows(data, bool(zones)), config, zones, data)
+        rows = _rows(data, bool(zones))
+        proposed = _proposed_row(group, rule)
+        if zones:
+            proposed["_IFACES"] = _ifaces_of(group, (data.get("maps") or {}).get("interface_map"))
+        order = _insert(rows, proposed, position)
+        after = _audit(rows, config, zones, data)
     was, now = Counter(map(_key, before)), Counter(map(_key, after))
     new = sorted(_pick(after, now - was), key=lambda f: SEVERITY_ORDER.get(f["SEVERITY"], 9))
     gone = sorted(_pick(before, was - now), key=lambda f: SEVERITY_ORDER.get(f["SEVERITY"], 9))

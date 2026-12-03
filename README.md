@@ -27,12 +27,14 @@ analysed on a schedule; a backup file is uploaded and kept as its own firewall.
 | [![Dashboard](./img/web-dashboard.png)](./img/web-dashboard.png) | [![Firewall overview](./img/web-firewall-overview.png)](./img/web-firewall-overview.png) |
 | **Audit findings and accepted risks** | **Accepted risks: approval, renewal, expiry** |
 | [![Audit and accepted risks](./img/web-audit-accepted.png)](./img/web-audit-accepted.png) | [![Accepted risks](./img/web-accepted-risks.png)](./img/web-accepted-risks.png) |
-| **Flow graph (zones)** | **Zone matrix** |
+| **Flow graph (zones)** | **Zone matrix with the trust level of each zone** |
 | [![Graphs](./img/web-graphs.png)](./img/web-graphs.png) | [![Zone matrix](./img/web-zone-matrix.png)](./img/web-zone-matrix.png) |
 | **Compare two analyses or two firewalls** | **Global search** |
 | [![Compare](./img/web-compare.png)](./img/web-compare.png) | [![Search](./img/web-search.png)](./img/web-search.png) |
 | **Remediation follow-up** | **Compliance (ISO 27001, CIS, NIS2, PCI DSS...)** |
 | [![Remediation](./img/web-remediation.png)](./img/web-remediation.png) | [![Compliance](./img/web-compliance.png)](./img/web-compliance.png) |
+| **Trust zones: a level per zone, set before the analysis** | **Simulation: a DMZ to LAN rule is HIGH** |
+| [![Trust zones](./img/web-trust-zones.png)](./img/web-trust-zones.png) | [![Rule simulation with trust zones](./img/web-trust-simulate.png)](./img/web-trust-simulate.png) |
 | **Change review: validate or reject rule changes** | **Executive report: one page for managers** |
 | [![Change review](./img/web-change-review.png)](./img/web-change-review.png) | [![Executive report](./img/web-executive.png)](./img/web-executive.png) |
 | **Cleanup plan: expired temporary rules, broad rules** | **History of the accepted-risk decisions** |
@@ -45,7 +47,7 @@ analysed on a schedule; a backup file is uploaded and kept as its own firewall.
 | Folder | Package | What it is |
 |--------|---------|------------|
 | [`engine/`](engine/) | `pyfrc2g` | The engine and the command line tool: parsers, audit, change report, compliance policy, risk score, zone matrix, graphs, PDF / HTML / Excel / CSV reports, CISO Assistant upload. **Everything you need without a web interface.** |
-| [`web/`](web/) | `pyfrc2g-web` | The web application (Flask), which uses the engine: dashboard per environment, charts and graphs per firewall, API firewalls and uploaded files, four roles with per-firewall scopes, optional OpenID Connect sign-in and two-factor authentication, accepted risks with approval, renewal, history and expiry, validation of the rule changes, temporary rules, remediation tracking, executive report, trends, rule review, cleanup plan, rule simulation, flow search, global search, compliance mapping, REST API and Prometheus metrics, alerts and scheduled reports by email, SIEM export, encrypted backups, data encrypted in SQLite. |
+| [`web/`](web/) | `pyfrc2g-web` | The web application (Flask), which uses the engine: dashboard per environment, charts and graphs per firewall, API firewalls and uploaded files, four roles with per-firewall scopes, optional OpenID Connect sign-in and two-factor authentication, accepted risks with approval, renewal, history and expiry, trust zones, validation of the rule changes, temporary rules, remediation tracking, executive report, trends, rule review, cleanup plan, rule simulation, flow search, global search, compliance mapping, REST API and Prometheus metrics, alerts and scheduled reports by email, SIEM export, encrypted backups, data encrypted in SQLite. |
 
 Full documentation: [`engine/README.md`](engine/README.md) and [`web/README.md`](web/README.md).
 How the analysis works and how to read the results (risk score, findings, accepted risks, reports, CISO Assistant): [`HOW_IT_WORKS.md`](HOW_IT_WORKS.md) (also shown in the web application, page *How it works*).

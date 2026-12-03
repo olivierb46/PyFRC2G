@@ -76,6 +76,7 @@ concerned (interface, order number, identifier, text) and a **detail** in plain 
 | `PARTIAL_OVERLAP` | LOW | Part of the traffic is already decided by an earlier rule |
 | `DISABLED` | LOW | Disabled rule still present |
 | `NO_DESCRIPTION` | LOW | Rule without comment: its purpose cannot be audited |
+| `ZONE_TRUST` | LOW to CRITICAL | Traffic allowed from a zone to a more trusted one (trust zones, below) |
 | `UNUSED` | MEDIUM | No packet ever matched the rule over N days of observation |
 | `NO_RECENT_TRAFFIC` | LOW | No new packet for N days |
 | `POLICY:<id>` | as set by the policy | Violation of a rule of your compliance policy |
@@ -89,6 +90,50 @@ Good to know:
   and only concludes after the configured number of days.
 - A finding is a **signal to examine**, not a verdict: an `ANY_ANY` rule may be intended (that is
   what exceptions are for, section 7).
+
+### Trust zones
+
+An open rule between two zones is not equally serious everywhere: a DMZ that can reach the LAN is worse than the
+LAN reaching the DMZ. Give each zone (interface) a **trust level**, **before the analysis**:
+
+| Level | Typical zones |
+|-------|---------------|
+| `low` | DMZ, guests, Wi-Fi, IoT |
+| `medium` | |
+| `high` | the internal LAN |
+| `critical` | servers, databases, administration |
+
+Where: *Administration > Settings > Trust zones*, a table with one line per zone seen in the analyses and a level to
+choose (for every firewall; a zone not analysed yet can be added by name), and the *Settings* of a firewall (its own
+levels, which win for the same zone; *global* keeps the global level); on the command line `--zones zones.yml`
+(see `engine/examples/zones.example.yml`). The name is the one shown in the reports (the description of the
+interface); the interface id (`opt1`) works too in a file. **A zone without a level is ignored**: nothing is assumed, and the
+scores do not change until levels are set.
+
+The check **`ZONE_TRUST`** then looks at the zone matrix (section 8), which already accounts for the rules that
+block traffic before a pass rule. For every pair "source zone -> destination zone" where traffic is allowed and the
+destination is **more trusted** than the source:
+
+| | destination `medium` | destination `high` | destination `critical` |
+|---|---|---|---|
+| all traffic open | MEDIUM | HIGH | CRITICAL |
+| some services or hosts only | LOW | MEDIUM | HIGH |
+
+Traffic that comes from a **`low`-trust zone** (a DMZ, guests: the most exposed zones) counts **one level higher**,
+without going beyond HIGH except all traffic open towards a critical zone (CRITICAL):
+
+| from a `low` zone | destination `medium` | destination `high` | destination `critical` |
+|---|---|---|---|
+| all traffic open | HIGH | HIGH | CRITICAL |
+| some services or hosts only | MEDIUM | HIGH | HIGH |
+
+So an "any" rule from a `low` DMZ to a `medium` or `high` LAN is **HIGH**, and towards a `critical` zone **CRITICAL**;
+a few services from a DMZ are MEDIUM (towards a medium zone), HIGH (towards a high or critical zone) to review. The finding enters the risk score, the reports, the accepted
+risks (check `ZONE_TRUST`, rule `DMZ -> LAN`, for one firewall only), the rule simulation and the compliance
+mapping. The WAN side is not a zone here: its exposure is the job of `WAN_EXPOSED`. Changing the levels in the web
+application applies at once to the stored analyses (the findings are computed again from the stored matrix) and the
+reports are regenerated in the background; the zone matrix is only available for pfSense, OPNsense, FortiGate and
+nfSensei.
 
 ## 5. The risk score
 
@@ -312,8 +357,9 @@ either (visible to admins and auditors).
   again = *reopened*. Overdue items raise a daily event and appear in the weekly summary.
 - **Simulate a rule**: the engine audit is run on the stored rules with a proposed rule inserted at a given
   position: new findings, findings that go away (a broad rule above another makes it redundant or shadowed) and the
-  score before and after. It is a preview of the rule base, not of the traffic: NAT, routing, the compliance policy
-  and the traffic counters are not simulated.
+  score before and after. The trust zones of the firewall are part of it: a proposed rule that lets a low-trust
+  zone reach a more trusted one shows as a new `ZONE_TRUST` finding. It is a preview of the rule base, not of the
+  traffic: NAT, routing, the compliance policy and the traffic counters are not simulated.
 - **Owners**: the firewalls, rules, findings and accepted risks of each owner, to prepare a review with the people
   concerned.
 

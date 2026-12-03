@@ -258,7 +258,19 @@ def analyse(config, rows, nat_rows, info, args, hits=None, global_csv=None):
     else:
         logging.info("No previous snapshot: change report starts with this run")
 
+    matrix = build_matrix(rows, config.gateway_type)
     findings = audit_rules(rows, config) + list(hits_findings)
+    zones = {**(getattr(args, "zones", None) or {}), **(getattr(config, "zones", None) or {})}
+    if zones:  # Trust zones: traffic towards a more trusted zone (see analysis/zones.py).
+        from pyfrc2g import utils
+        from pyfrc2g.analysis.zones import trust_findings
+
+        if matrix is None:
+            logging.info(f"Trust zones: no zone matrix for {config.gateway_type}, not checked")
+        else:
+            violations = trust_findings(matrix, zones, config.gateway_name, utils.API_INTERFACE_MAP)
+            logging.info(f"Trust zones: {len(violations)} finding(s)")
+            findings += violations
     policies = getattr(args, "policies", None)
     if policies:
         violations = evaluate_policies(rows, policies)
@@ -282,7 +294,7 @@ def analyse(config, rows, nat_rows, info, args, hits=None, global_csv=None):
         generated_at=info["generated_at"], rules=rows, fingerprint=info["fingerprint"],
         source_fingerprint=info.get("source_fingerprint"), audit=findings, changes=changes,
         nat=nat_rows, interfaces_filter=info.get("interfaces_filter"), risk=risk,
-        matrix=build_matrix(rows, config.gateway_type), hits=hits_rows,
+        matrix=matrix, hits=hits_rows,
         extra_meta=info.get("extra_meta"), hits_note=info.get("hits_note"), accepted=accepted,
     )
 
