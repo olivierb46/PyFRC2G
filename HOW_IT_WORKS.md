@@ -310,7 +310,7 @@ The **metadata** of every report gives the integrity proof: the SHA-256 fingerpr
 
 | Page | What it is for |
 |------|----------------|
-| **Dashboard** | One firewall = one card (score, trend, rules, findings). Filters by environment, site and tag; a table of the figures per environment (production, pre-production, staging, laboratory) tells production from laboratory. Excel and PDF export of all the firewalls shown. |
+| **Dashboard** | A **Needs attention** list first (rule changes to validate, accepted risks to approve or about to expire, overdue fixes, temporary rules past their end date, manual compliance controls to attest, a failed analysis, API firewalls not analysed for too long), each with a button to the page that deals with it; then one firewall = one card (score, trend, rules, findings). Filters by environment, site and tag; a table of the figures per environment (production, pre-production, staging, laboratory) tells production from laboratory. Excel and PDF export of all the firewalls shown. |
 | **Search** | The box at the top of the menu (key `/`): finds the **pages** of the application you may open (type `users`, `compare`, `backup`...), and every word must appear in a rule, NAT rule, finding, accepted finding, alias or object, accepted risk or remediation item of the latest analyses, or in a firewall name, site, tag or owner. Only the firewalls you may see are searched. |
 | **Firewall page** | Overview, rules, audit (and acceptance of a finding), changes, NAT, matrix, usage, graphs, reports, history. |
 | **Configuration files** | Upload a file (with name, site and CISO ids if you want); every firewall coming from a file has its own **Settings** page. |
@@ -320,7 +320,7 @@ The **metadata** of every report gives the integrity proof: the SHA-256 fingerpr
 | **Analyses** | Journal of the analyses, with their live log. |
 | **Trends** | Per firewall, over the stored analyses: risk score, findings, overly permissive rules (any → any), critical + high findings, number of rules. |
 | **Flow search** | "Can A reach B on this port?" evaluated on the rules of the stored analyses. |
-| **Compliance** | Controls of ISO 27001:2022, CIS v8 and NIS2 met or not, from the audit findings. |
+| **Compliance** | Controls of the frameworks (ISO 27001, CIS, NIS2, PCI DSS, NIST, ANSSI, DORA, SOC 2, HIPAA, your own) met or not, from the audit findings; attestations of the manual controls; history; PDF report per framework. |
 | **Administration** | API firewalls, global settings, policies per site / tag, accepted risks, CISO Assistant, users, sessions, backup and keys, event log. |
 
 ### Roles
@@ -393,9 +393,33 @@ either (visible to admins and auditors).
 - **Compliance**: each audit check is mapped to controls of ISO 27001:2022 (A.8.20, A.8.22, A.8.9, A.5.37), CIS
   Controls v8 (12.2, 13.4, 4.1), NIS2 article 21(2) (a, g), PCI DSS v4.0 requirement 1 (1.2.1, 1.2.5, 1.2.7, 1.3.1,
   1.3.2), NIST CSF 2.0 (PR.IR-01, PR.PS-01), NIST SP 800-53 r5 (SC-7, AC-4, CM-6) and the measures of the ANSSI
-  hygiene guide. A control is met for a firewall when none of its
-  checks has an active finding; accepted risks are left out. The mapping is indicative, to prepare an audit. Administrators can add their own frameworks on the Compliance
-  page: a name, then controls mapped to checks (including `POLICY:<id>` for the rules of the compliance policy).
+  hygiene guide; packs add DORA, SOC 2 and HIPAA. A control is met for a firewall when none of its checks has an
+  active finding; accepted risks are left out. The mapping is indicative, to prepare an audit, not a certification.
+  See *Compliance frameworks* below.
+
+### Compliance frameworks
+
+The **Compliance** page evaluates the frameworks that are switched on, on the latest analysis of the firewalls you
+can see. Administrators manage them in *Compliance > Manage the frameworks*:
+
+- **Packs**: a framework is a YAML file. Drop it in the `frameworks/` folder of the application (DORA, SOC 2 and
+  HIPAA are provided), or **import** a file from the page (uploaded or pasted); **export** any framework to get its
+  file, to share it or to start from it. Built-in and pack frameworks are read only: **duplicate** one to adapt it.
+- **Guided editor**: a table with one line per control (id, title, automatic or manual) and the audit checks to
+  tick (hover a check to see what it reports), plus `POLICY:<id>` for the rules of the compliance policy. No syntax to
+  learn; the frameworks written with the old text editor are moved there automatically.
+- **Manual controls**: what the rules cannot tell (log retention, backups, response plans) is attested by a person
+  (operator or administrator): *met* or *not met*, until a date (optional), with a comment. An expired attestation
+  goes back to *to attest*. The score only counts the automatic controls; the **coverage** says how much of the
+  framework is assessed (automatic controls plus the manual ones with a valid attestation), so a high score is not
+  taken for full compliance.
+- **Scope**: a framework applies to the firewalls of given sites, tags or environments, or to named firewalls
+  (matching any of them); nothing = every firewall. PCI DSS can be limited to the firewalls tagged `cardholder`, for
+  example. A framework can also be switched off.
+- **History**: the score of every framework is recorded once a day (per site too) and shown as a trend next to the
+  framework.
+- **PDF report** of a framework, for an auditor: summary and coverage, the controls with their status, the
+  evidence (active findings, accepted risks with their reason, owner and approver, attestations) and the history.
 
 ### Notifications and scheduled reports
 

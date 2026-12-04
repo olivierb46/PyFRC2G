@@ -42,7 +42,7 @@ where = ["."]
 include = ["pyfrc2g_web*"]
 
 [tool.setuptools.package-data]
-"pyfrc2g_web" = ["templates/*.html", "templates/admin/*.html", "static/*", "docs/*.md"]
+"pyfrc2g_web" = ["templates/*.html", "templates/admin/*.html", "static/*", "docs/*.md", "frameworks/*.yml"]
 
 [tool.ruff]
 line-length = 120

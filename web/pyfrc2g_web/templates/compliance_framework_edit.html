@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block title %}{{ fw.name or "New framework" }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ fw.name or "New framework" }}</h1>
+<div class="sub">{% if editable %}Map each control to the audit checks that tell whether it is met, or mark it <b>manual</b> when a person attests it. A control is met for a firewall when none of its checks has an active finding.{% else %}A {{ "built-in framework" if fw.source == "builtin" else "pack" }} is read only: set where it applies here, or duplicate it from the list to adapt the controls.{% endif %}</div></div></div>
+<form method="post" autocomplete="off">{{ csrf() }}
+<div class="card">
+  {% if editable and is_new %}<div class="grid cols-2"><div><label for="name">Name</label><input type="text" id="name" name="name" maxlength="60" required placeholder="e.g. Internal baseline"></div></div>{% endif %}
+  {% if editable %}<label for="description">Description <span class="muted">(optional)</span></label><input type="text" id="description" name="description" maxlength="300" value="{{ fw.description or '' }}">{% endif %}
+  <h2 class="mt">Applies to</h2>
+  <p class="help">Which firewalls are evaluated for this framework: those of the sites, with the tags, in the environments or named below (any of them). Empty = every firewall.</p>
+  <div class="grid cols-2">
+    {% for key, label in (("sites", "Sites"), ("tags", "Tags"), ("environments", "Environments"), ("firewalls", "Firewalls")) %}
+    <div><label for="scope_{{ key }}">{{ label }}</label><input type="text" id="scope_{{ key }}" name="scope_{{ key }}" list="dl-{{ key }}" value="{{ fw.scope[key]|join(', ') }}" placeholder="comma separated">
+      <datalist id="dl-{{ key }}">{% for v in choices[key] %}<option value="{{ v }}">{% endfor %}</datalist></div>{% endfor %}
+  </div>
+</div>
+<div class="card section"><h2>Controls</h2>
+<div class="table-wrap"><table class="controls-table"><thead><tr><th>Id</th><th>Title</th><th>Kind</th><th>Checks</th><th>Other checks / description</th></tr></thead><tbody>
+{% if editable %}
+{% for i in range(rows) %}{% set c = fw.controls[i] if i < fw.controls|length else None %}<tr>
+<td><input type="text" name="c{{ i }}_id" maxlength="20" value="{{ c.id if c else '' }}" aria-label="Control id" class="w-xs"></td>
+<td><input type="text" name="c{{ i }}_title" maxlength="160" value="{{ c.title if c else '' }}" aria-label="Control title"></td>
+<td><select name="c{{ i }}_kind" aria-label="Kind"><option value="auto">automatic</option><option value="manual" {{ 'selected' if c and c.manual }}>manual</option></select></td>
+<td><div class="checks">{% for check, help in known_checks.items() %}<label class="check" title="{{ help }}"><input type="checkbox" name="c{{ i }}_checks" value="{{ check }}" {{ 'checked' if c and check in c.checks }}> {{ check }}</label>{% endfor %}</div></td>
+<td><input type="text" name="c{{ i }}_extra" maxlength="200" value="{{ (c.checks|reject('in', known_checks)|join(', ')) if c else '' }}" placeholder="POLICY:my-rule, POLICY:*" aria-label="Other checks">
+<input type="text" name="c{{ i }}_desc" maxlength="300" value="{{ c.description if c else '' }}" placeholder="what to attest (manual controls)" aria-label="Description"></td></tr>{% endfor %}
+{% else %}
+{% for c in fw.controls %}<tr><td><b>{{ c.id }}</b></td><td>{{ c.title }}</td><td>{{ "manual" if c.manual else "automatic" }}</td><td class="small mono">{{ c.checks|join(" ") }}</td><td class="small muted">{{ c.description }}</td></tr>{% endfor %}
+{% endif %}
+</tbody></table></div>
+{% if editable %}<input type="hidden" name="rows" value="{{ rows }}"><div class="help">Three empty lines are added each time: fill them to add controls, empty a line to remove its control. A check is one of the audit checks above (hover for what it reports), or <code>POLICY:&lt;id&gt;</code> for a rule of your compliance policy (<code>*</code> is a wildcard).</div>{% endif %}
+</div>
+<div class="form-actions"><button class="btn">Save</button> <a class="btn secondary" href="{{ url_for('main.compliance_frameworks') }}">Cancel</a></div>
+</form>
+{% endblock %}

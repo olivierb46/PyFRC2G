@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, badge %}
+{% block title %}Compliance frameworks{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Compliance frameworks</h1>
+<div class="sub">The frameworks of the <a href="{{ url_for('main.compliance') }}">Compliance</a> page. <b>Built-in</b> and <b>pack</b> ones are read only: duplicate one to adapt it. Add your own, or <b>import</b> a framework file (YAML). A pack is a file you drop in <code>{{ pack_dir }}</code>.</div></div>
+<div class="actions"><a class="btn" href="{{ url_for('main.compliance_framework_edit') }}">New framework</a></div></div>
+<div class="table-wrap"><table><thead><tr><th>Framework</th><th>Source</th><th class="num">Controls</th><th>Applies to</th><th>Status</th><th></th></tr></thead><tbody>
+{% for f in frameworks %}{% set manual = f.controls|selectattr("manual")|list|length %}<tr>
+<td><b>{{ f.name }}</b>{% if f.description %}<div class="muted small">{{ f.description }}</div>{% endif %}</td>
+<td>{{ badge("built-in" if f.source == "builtin" else f.source, "info") }}</td>
+<td class="num nowrap">{{ f.controls|length }}{% if manual %} <span class="muted small">({{ manual }} manual)</span>{% endif %}</td>
+<td class="small">{{ describe(f.scope) }}</td>
+<td>{{ badge("on", "ok") if f.enabled else badge("off") }}</td>
+<td class="nowrap">
+<a class="btn small secondary" href="{{ url_for('main.compliance_framework_edit', name=f.name) }}">{{ "Edit" if f.source == "custom" else "Scope" }}</a>
+<form class="inline" method="post" action="{{ url_for('main.compliance_framework_toggle') }}">{{ csrf() }}<input type="hidden" name="name" value="{{ f.name }}"><button class="btn small secondary">{{ "Switch off" if f.enabled else "Switch on" }}</button></form>
+<form class="inline" method="post" action="{{ url_for('main.compliance_framework_duplicate') }}">{{ csrf() }}<input type="hidden" name="name" value="{{ f.name }}"><button class="btn small secondary" title="Copy it to adapt the controls">Duplicate</button></form>
+<a class="btn small secondary" href="{{ url_for('main.compliance_framework_export', name=f.name) }}" title="Download the framework file">Export</a>
+{% if f.source == "custom" %}<form class="inline" method="post" action="{{ url_for('main.compliance_framework_delete') }}" data-confirm="Delete {{ f.name }}, with its attestations and history?">{{ csrf() }}<input type="hidden" name="name" value="{{ f.name }}"><button class="btn small danger">Delete</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+<form class="card section" method="post" action="{{ url_for('main.compliance_framework_import') }}" enctype="multipart/form-data">{{ csrf() }}
+  <h2>Import a framework</h2>
+  <p class="help">A YAML (or JSON) file: <code>framework: Name</code>, <code>controls:</code> with <code>id</code>, <code>title</code> and <code>checks: [ANY_ANY, WAN_EXPOSED]</code> (or <code>manual: true</code> for a control a person attests), optionally <code>description</code> and <code>scope</code>. <i>Export</i> any framework to see an example.</p>
+  <div class="grid cols-2">
+    <div><label for="file">File</label><input type="file" id="file" name="file" accept=".yml,.yaml,.json,text/plain"></div>
+    <div><label for="text">…or paste it</label><textarea id="text" name="text" rows="5" maxlength="100000" spellcheck="false" placeholder="framework: Internal baseline&#10;controls:&#10;  - {id: NET-1, title: No any-to-any rule, checks: [ANY_ANY]}&#10;  - {id: LOG-1, title: Logs kept one year, manual: true}"></textarea></div>
+  </div>
+  <label class="check"><input type="checkbox" name="replace" value="1"> replace a framework of your own with the same name</label>
+  <div class="form-actions"><button class="btn">Import</button></div>
+</form>
+{% endblock %}

@@ -49,6 +49,6 @@
 </div>
 
 <div class="card section"><h2>Compliance <span class="muted small">controls met, indicative</span></h2>
-  <table><tbody>{% for f in r.compliance %}<tr><td>{{ f.name }}</td><td class="num"><b>{{ "—" if f.score is none else f.score ~ " %" }}</b></td></tr>{% endfor %}</tbody></table></div>
+  <table><thead><tr><th>Framework</th><th class="num">Automatic controls met</th><th class="num">Assessed</th><th class="num">To attest</th></tr></thead><tbody>{% for f in r.compliance %}<tr><td>{{ f.name }}</td><td class="num"><b>{{ "—" if f.score is none else f.score ~ " %" }}</b></td><td class="num">{{ f.assessed }} %</td><td class="num">{{ f.to_attest or "—" }}</td></tr>{% endfor %}</tbody></table></div>
 {% endif %}
 {% endblock %}

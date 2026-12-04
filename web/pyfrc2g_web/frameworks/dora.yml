@@ -1,0 +1,26 @@
+# DORA (Regulation (EU) 2022/2554), ICT risk management for financial entities. Indicative mapping of what the rule base
+# analysis can tell; the manual controls are attested by a person. Not a certification.
+framework: DORA (ICT risk)
+description: Digital Operational Resilience Act, the articles on the protection of the network and its operation
+controls:
+  - id: Art. 9
+    title: Protection and prevention - network security and segmentation
+    checks: [ANY_ANY, WAN_EXPOSED, ZONE_TRUST]
+  - id: Art. 9 (access)
+    title: Access to ICT resources limited to what is needed
+    checks: [ANY_ANY, ZONE_TRUST, PARTIAL_OVERLAP]
+  - id: Art. 9 (changes)
+    title: Documented change management of the security parameters
+    checks: [NO_DESCRIPTION, DISABLED]
+  - id: Art. 10
+    title: Detection of anomalous activities (logging, alerting)
+    manual: true
+    description: Who monitors the firewall logs and alerts, with which tool and which retention.
+  - id: Art. 11
+    title: ICT business continuity and response plans
+    manual: true
+    description: Date of the last test of the response and recovery plans.
+  - id: Art. 12
+    title: Backup and recovery of the firewall configuration
+    manual: true
+    description: Backup frequency, where it is kept, date of the last restoration test.

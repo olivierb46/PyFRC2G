@@ -21,6 +21,9 @@
   <div class="card kpi"><span class="label">Average risk score</span><span class="value">{{ kpis.average if kpis.average is not none else "—" }}</span></div>
 </div>
 
+{% if todo %}<div class="section"><h2>Needs attention</h2>
+<ul class="attention">{% for t in todo %}<li class="{{ t.level }}"><span class="count">{{ t.count }}</span><span class="what">{{ t.label }}</span><a class="btn small secondary" href="{{ url_for(t.endpoint, **t.args) }}">Open</a></li>{% endfor %}</ul></div>
+{% elif gateways %}<div class="section"><p class="muted">✓ Nothing needs your attention.</p></div>{% endif %}
 {% if by_environment %}
 <div class="section"><h2>By environment</h2>
 <div class="table-wrap"><table><thead><tr><th>Environment</th><th class="num">Firewalls</th><th class="num">Rules</th><th class="num">Findings</th><th class="num">Critical</th><th class="num">Average score</th><th class="num">Worst score</th></tr></thead><tbody>

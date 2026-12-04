@@ -1,0 +1,19 @@
+# HIPAA Security Rule (45 CFR 164), technical safeguards. Indicative mapping of what the rule base analysis can tell;
+# the manual controls are attested by a person.
+framework: HIPAA (technical safeguards)
+description: Security Rule, access control and transmission security applied to the firewall rules
+controls:
+  - id: 164.312(a)(1)
+    title: Access control - only authorised flows reach the systems holding ePHI
+    checks: [ANY_ANY, WAN_EXPOSED, ZONE_TRUST]
+  - id: 164.312(e)(1)
+    title: Transmission security - exposure of services to untrusted networks
+    checks: [WAN_EXPOSED, ZONE_TRUST]
+  - id: 164.312(b)
+    title: Audit controls - activity on the firewall is recorded and examined
+    manual: true
+    description: Where the firewall logs go, how long they are kept, who reviews them.
+  - id: 164.308(a)(1)
+    title: Risk analysis and risk management of the network security
+    manual: true
+    description: Date of the last risk analysis covering the firewalls.

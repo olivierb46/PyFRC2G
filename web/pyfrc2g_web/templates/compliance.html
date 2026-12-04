@@ -1,28 +1,46 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf %}
+{% from "macros.html" import csrf, badge %}
 {% block title %}Compliance{% endblock %}
+{% macro status_badge(c) -%}
+{%- if c.status == "met" %}<span class="badge ok">met</span>
+{%- elif c.status == "attested" %}<span class="badge ok" title="Attested by a person">attested</span>
+{%- elif c.status == "not_met" %}<span class="badge HIGH">not met</span>
+{%- elif c.status == "expired" %}<span class="badge MEDIUM">attestation expired</span>
+{%- elif c.status == "missing" %}<span class="badge MEDIUM">to attest</span>
+{%- else %}<span class="muted">no analysis</span>{% endif -%}
+{%- endmacro %}
 {% block content %}
 <div class="page-head"><div><h1>Compliance</h1>
 <div class="sub">Indicative mapping of the audit checks to the controls of security frameworks, on the latest analysis of {{ analysed }} firewall(s).
-A control is met for a firewall when none of its checks has an active finding (accepted risks are left out). It is a guide for audit preparation, not a certification.</div></div>
-<div class="actions"><a class="btn secondary" href="{{ url_for('main.compliance_csv', site=site, tag=tag) }}">Download CSV</a></div></div>
+A control is met for a firewall when none of its checks has an active finding (accepted risks are left out). <b>Manual</b> controls, which the rules cannot tell, hold the attestation of a person. A guide for audit preparation, not a certification.</div></div>
+<div class="actions"><a class="btn secondary" href="{{ url_for('main.compliance_csv', site=site or None, tag=tag or None) }}">Download CSV</a>
+{% if can('manage') %}<a class="btn secondary" href="{{ url_for('main.compliance_frameworks') }}">Manage the frameworks</a>{% endif %}</div></div>
 {% if sites or tags %}<form class="filters-bar card" method="get">
   {% if sites %}<label for="f-site">Site</label><select id="f-site" name="site" data-autosubmit><option value="">All</option>{% for s in sites %}<option {{ 'selected' if s == site }}>{{ s }}</option>{% endfor %}</select>{% endif %}
   {% if tags %}<label for="f-tag">Tag</label><select id="f-tag" name="tag" data-autosubmit><option value="">All</option>{% for t in tags %}<option {{ 'selected' if t == tag }}>{{ t }}</option>{% endfor %}</select>{% endif %}
 </form>{% endif %}
-{% for framework, info in result.items() %}
-<div class="card section"><h2>{{ framework }}{% if info.custom %} <span class="badge info">custom</span>{% endif %} <span class="muted small">{% if info.score is not none %}{{ info.score }}% of the controls met{% else %}no analysis yet{% endif %}</span></h2>
-<div class="table-wrap"><table><thead><tr><th>Control</th><th>Checks</th><th>Firewalls not meeting it</th></tr></thead><tbody>
-{% for c in info.controls %}<tr><td><b>{{ c.id }}</b> {{ c.title }}</td><td class="small mono">{{ c.checks|join(" ") }}</td>
-<td>{% if not c.total %}<span class="muted">no analysis</span>{% elif c.failing %}<span class="badge HIGH">{{ c.failing|length }} / {{ c.total }}</span> {% for n in c.failing %}<a href="{{ url_for('main.gateway', name=n, tab='audit') }}">{{ n }}</a>{{ ", " if not loop.last }}{% endfor %}{% else %}<span class="badge ok">all met</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div></div>
+{% if not results %}<div class="card empty section">No framework switched on.{% if can('manage') %} <a href="{{ url_for('main.compliance_frameworks') }}">Manage the frameworks</a>.{% endif %}</div>{% endif %}
+{% for r in results %}
+<div class="card section" id="{{ r.name|replace(' ', '-') }}">
+<div class="fw-head"><h2>{{ r.name }}
+  {% if r.source == 'custom' %}<span class="badge info">custom</span>{% elif r.source == 'pack' %}<span class="badge info">pack</span>{% endif %}</h2>
+  <div class="fw-figures"><span class="fw-score">{% if r.score is not none %}{{ r.score }}%{% else %}—{% endif %}</span>
+    <span class="muted small">of the automatic controls met</span>{{ charts.sparkline(history.get(r.name, [])) }}
+    <a class="btn small secondary" href="{{ url_for('main.compliance_pdf', framework=r.name, site=site or None, tag=tag or None) }}">PDF report</a></div></div>
+<div class="muted small">{{ r.coverage.controls }} controls: {{ r.coverage.automatic }} automatic{% if r.coverage.manual %} · {{ r.coverage.manual }} manual ({{ r.coverage.attested }} attested met, {{ r.coverage.not_met }} not met, {{ r.coverage.to_attest }} to attest){% endif %} · <b>{{ r.coverage.percent }}% assessed</b>
+  · applies to {{ r.scope_text }}{% if r.analysed %} ({{ r.analysed }} analysed){% endif %}{% if r.description %} · {{ r.description }}{% endif %}</div>
+<div class="table-wrap mt"><table><thead><tr><th>Control</th><th>Checks</th><th>Status</th><th>Firewalls not meeting it / attestation</th></tr></thead><tbody>
+{% for c in r.controls %}<tr><td><b>{{ c.id }}</b> {{ c.title }}{% if c.description and c.manual %}<div class="muted small">{{ c.description }}</div>{% endif %}</td>
+<td class="small mono">{% if c.manual %}<span class="muted">manual</span>{% else %}{{ c.checks|join(" ") }}{% endif %}</td>
+<td>{{ status_badge(c) }}</td>
+<td>{% if c.manual %}
+  {% if c.attestation %}<div class="small">{{ c.attestation.username }}, {{ c.attestation.attested }}{% if c.attestation.valid_until %} · valid until {{ c.attestation.valid_until }}{% endif %}{% if c.attestation.comment %}<div class="muted">{{ c.attestation.comment }}</div>{% endif %}</div>{% endif %}
+  {% if can_attest %}<details class="mt"><summary class="small">{{ "Update the attestation" if c.attestation else "Attest" }}</summary>
+    <form class="inline-row mt" method="post" action="{{ url_for('main.compliance_attest') }}">{{ csrf() }}<input type="hidden" name="framework" value="{{ r.name }}"><input type="hidden" name="control" value="{{ c.id }}">
+      <select name="status" aria-label="Attestation of {{ c.id }}"><option value="met">met</option><option value="not_met">not met</option>{% if c.attestation %}<option value="clear">clear the attestation</option>{% endif %}</select>
+      <input type="date" name="valid_until" min="{{ today }}" aria-label="Valid until" title="Valid until (optional)">
+      <input type="text" name="comment" maxlength="500" placeholder="evidence, comment" aria-label="Comment" value="{{ c.attestation.comment if c.attestation else '' }}">
+      <button class="btn small">Save</button></form></details>{% endif %}
+{% elif not c.total %}<span class="muted">no analysis</span>{% elif c.failing %}<span class="badge HIGH">{{ c.failing|length }} / {{ c.total }}</span> {% for n in c.failing %}<a href="{{ url_for('main.gateway', name=n, tab='audit') }}">{{ n }}</a>{{ ", " if not loop.last }}{% endfor %}{% else %}<span class="badge ok">all met</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div></div>
 {% endfor %}
-{% if can('manage') %}
-<form class="card section" method="post">{{ csrf() }}
-  <h2>Your own frameworks</h2>
-  <p class="help">Add a framework and map its controls to audit checks. A framework is a title between brackets, then one control per line:
-  <code>ID | Title | CHECK, CHECK</code>. A check is {% for c in known_checks %}<code>{{ c }}</code>{{ ", " if not loop.last }}{% endfor %}, or <code>POLICY:&lt;id&gt;</code> for a rule of your compliance policy
-  (<code>*</code> is a wildcard: <code>POLICY:*</code> is every policy rule). A control is met for a firewall when none of its checks has an active finding.</p>
-  <textarea name="custom_frameworks" rows="10" maxlength="20000" spellcheck="false" aria-label="Custom frameworks" placeholder="[Internal baseline]&#10;NET-1 | No any-to-any rule | ANY_ANY&#10;NET-2 | Housekeeping | SHADOWED, REDUNDANT, UNUSED&#10;NET-3 | Company policy | POLICY:*">{{ custom_text }}</textarea>
-  <div class="form-actions"><button class="btn">Save the frameworks</button></div>
-</form>{% endif %}
 {% endblock %}

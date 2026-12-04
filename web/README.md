@@ -91,8 +91,10 @@ Commands of the application are run in the container, for example
 | [![Trust zones](../img/web-trust-zones.png)](../img/web-trust-zones.png) | [![Simulation](../img/web-trust-simulate.png)](../img/web-trust-simulate.png) |
 | **Change review** | **Executive report** |
 | [![Change review](../img/web-change-review.png)](../img/web-change-review.png) | [![Executive report](../img/web-executive.png)](../img/web-executive.png) |
-| **Cleanup plan: temporary and broad rules** | |
-| [![Cleanup plan](../img/web-cleanup.png)](../img/web-cleanup.png) | |
+| **Cleanup plan: temporary and broad rules** | **Compliance frameworks: packs, import / export, scope** |
+| [![Cleanup plan](../img/web-cleanup.png)](../img/web-cleanup.png) | [![Frameworks](../img/web-compliance-frameworks.png)](../img/web-compliance-frameworks.png) |
+| **Guided editor of a framework** | |
+| [![Editor](../img/web-compliance-editor.png)](../img/web-compliance-editor.png) | |
 
 - **Dashboard**: risk score of each firewall with its trend, number of rules and findings, critical findings, comparison charts, latest analyses
 - **Firewall page**: overview (risk score over time, findings by severity, actions, rules and risk per interface, most severe findings), filterable tables of rules, audit findings, changes, NAT and rule usage, zone matrix, Graphviz graphs displayed in the page (zones view and one graph per interface), PDF / HTML / Excel / CSV reports, history of the stored analyses
@@ -106,6 +108,7 @@ Commands of the application are run in the container, for example
 - **Temporary rules**: an end date on a rule (Rule review); the expired ones are flagged, listed in the cleanup plan, reminded daily and announced
 - **Cleanup plan**: also lists broad “pass” rules with little traffic (from the hit counters) to tighten or remove, and the ones with a lot of traffic to log, then replace by the flows seen
 - **Executive report**: a one-page summary for managers (score trend, environments, sites, most exposed firewalls, accepted risks by expiry, follow-up, compliance), printable and as a PDF
+- **Interface**: the menu is grouped (*Analysis*, *Governance*, then the administration groups, folded when not in use); a **Needs attention** list on the dashboard gathers what is waiting for a person (pending rule changes, accepted risks, overdue fixes, temporary rules, manual controls to attest, a failed analysis, stale API firewalls); **light / dark / automatic theme** (button under the menu, kept in the browser); a **menu for narrow screens** (phone, tablet); a skip link and visible keyboard focus
 - **Search**: one box (key `/`) over the pages of the application (Users, Compare...; only those the user may open), rules, NAT, findings, aliases and objects, accepted risks and remediation, limited to the firewalls the user may see
 - **Environments**: each firewall can be marked production, pre-production, staging or laboratory; the dashboard filters on it and shows the figures per environment
 - **Account review**: accounts idle for `PYFRC2G_INACTIVE_DAYS` days are flagged and can be disabled in one click (a disabled account cannot sign in nor use a token)
@@ -115,7 +118,8 @@ Commands of the application are run in the container, for example
 - **CISO Assistant** (admin): send the PDF report of an analysis as a new revision of an evidence, manually from the firewall page or automatically after each new analysis; default evidence plus one evidence per firewall, connection test, history of the uploads
 - **How it works**: the page rendered from [`HOW_IT_WORKS.md`](../HOW_IT_WORKS.md) (analysis steps, findings, risk score, accepted risks, reports, CISO Assistant). The application serves its copy `pyfrc2g_web/docs/how-it-works.md`: after editing the file at the repository root, run `cp HOW_IT_WORKS.md web/pyfrc2g_web/docs/how-it-works.md`
 - **Users** (admin): `admin`, `operator`, `auditor` and `viewer` roles, optional firewall scope per user or per SSO group; **sessions** (list, revoke, limit); **event log** of sign-ins, changes, uploads and analyses, exportable (CSV / JSON, SIEM)
-- **Rule review, cleanup plan, flow search, compliance**: owner / ticket / review date per rule, rules to tidy with the score gain, "can A reach B on port P?", indicative ISO 27001 / CIS / NIS2 mapping
+- **Rule review, cleanup plan, flow search**: owner / ticket / review date per rule, rules to tidy with the score gain, "can A reach B on port P?"
+- **Compliance**: ISO 27001, CIS, NIS2, PCI DSS, NIST, ANSSI, plus **packs** (DORA, SOC 2, HIPAA: YAML files you can add, import or export), a **guided editor** for your own frameworks, **manual controls** attested by a person (until a date) with a coverage figure, a **scope** per framework (sites, tags, environments, firewalls), the **history** of each score and a **PDF report** per framework with its evidence (findings, accepted risks, attestations)
 - **REST API and Prometheus metrics**: personal API tokens (`/api/v1`), `/metrics` for monitoring
 - **Notifications** (admin): alerts (email, webhook, Slack, Teams) on new critical findings or risk drift, scheduled PDF / Excel reports by email
 - **Trends**: risk score, findings, permissive rules and rule count over time, per firewall

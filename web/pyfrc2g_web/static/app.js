@@ -49,13 +49,45 @@
     }
     var stored = null;
     try { stored = window.localStorage.getItem(key); } catch (e) { /* storage blocked */ }
-    set(!active && stored !== "open");
+    // Open when it holds the page; else what the user chose; else its default (some groups start open).
+    set(!active && (stored === "closed" || (stored !== "open" && group.dataset.default !== "open")));
     button.addEventListener("click", function () {
       var collapsed = !group.classList.contains("collapsed");
       set(collapsed);
       try { window.localStorage.setItem(key, collapsed ? "closed" : "open"); } catch (e) { /* ignore */ }
     });
   });
+
+  // Menu of a narrow screen.
+  var side = document.querySelector(".sidebar"), toggle = document.querySelector(".menu-toggle");
+  if (side && toggle) {
+    toggle.addEventListener("click", function () {
+      var open = side.classList.toggle("open");
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  }
+
+  // Theme: automatic (the system), light, dark; kept in this browser.
+  var themeButton = document.querySelector("[data-theme-toggle]");
+  if (themeButton) {
+    var order = ["auto", "light", "dark"];
+    var current = function () {
+      var value = document.documentElement.getAttribute("data-theme");
+      return value === "light" || value === "dark" ? value : "auto";
+    };
+    var label = function () { themeButton.textContent = "Theme: " + current(); };
+    label();
+    themeButton.addEventListener("click", function () {
+      var next = order[(order.indexOf(current()) + 1) % order.length];
+      if (next === "auto") document.documentElement.removeAttribute("data-theme");
+      else document.documentElement.setAttribute("data-theme", next);
+      try {
+        if (next === "auto") window.localStorage.removeItem("pyfrc2g.theme");
+        else window.localStorage.setItem("pyfrc2g.theme", next);
+      } catch (e) { /* storage blocked */ }
+      label();
+    });
+  }
 
   // A field that fails the browser validation inside a closed <details> would block the form without a message:
   // open it so that the field can be seen.

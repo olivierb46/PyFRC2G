@@ -64,6 +64,14 @@ CREATE TABLE IF NOT EXISTS change_reviews (
     decided_by TEXT, decided TEXT, ticket TEXT, comment_enc BLOB,
     UNIQUE (gateway, analysis_id, change, rule_key));
 CREATE INDEX IF NOT EXISTS change_reviews_status ON change_reviews(status, gateway);
+-- Manual compliance controls: somebody attests that the control is met (or not) until a date.
+CREATE TABLE IF NOT EXISTS compliance_attestations (
+    id INTEGER PRIMARY KEY, framework TEXT NOT NULL, control_id TEXT NOT NULL, status TEXT NOT NULL,
+    username TEXT, attested TEXT, valid_until TEXT, comment_enc BLOB, UNIQUE (framework, control_id));
+-- Score of each framework over time (one line per day, framework and site; site '' = every firewall).
+CREATE TABLE IF NOT EXISTS compliance_history (
+    day TEXT NOT NULL, framework TEXT NOT NULL, site TEXT NOT NULL DEFAULT '', score INTEGER, assessed INTEGER,
+    firewalls INTEGER, PRIMARY KEY (day, framework, site));
 CREATE INDEX IF NOT EXISTS exception_history_exception ON exception_history(exception_id, id);
 CREATE TABLE IF NOT EXISTS user_sessions (
     token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created TEXT, last_seen TEXT, address TEXT, agent TEXT);
@@ -154,6 +162,9 @@ DEFAULT_SETTINGS = {
     "custom_frameworks": "",
     # Trust level of each zone, lines "NAME = low|medium|high|critical" (see zones.py); a firewall can override.
     "zone_levels": "",
+    # Compliance frameworks (see compliance.py): the ones created or imported, the scope of each (name -> scope),
+    # and the names switched off.
+    "frameworks": [], "framework_scope": {}, "framework_disabled": [],
     # Rules not reviewed for this many months are "overdue" in the rule review page (0 = no review).
     "review_months": 12,
     # Maintenance windows (see windows.py) applying to the firewalls without their own; empty = no control.
@@ -620,6 +631,57 @@ class Database:
                               (today, username, gateway, key))
                 c.execute("UPDATE rule_notes SET updated=?, username=? WHERE gateway=? AND rule_key=?",
                           (now(), username, gateway, key))
+
+    # ------------------------------------------------------------------ compliance: attestations, history
+
+    def attestations(self):
+        """{(framework, control id): attestation} of the manual controls."""
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM compliance_attestations").fetchall()
+        result = {}
+        for row in rows:
+            item = dict(row)
+            blob = item.pop("comment_enc")
+            item["comment"] = self.cipher.decrypt(blob).decode() if blob else ""
+            result[(item["framework"], item["control_id"])] = item
+        return result
+
+    def set_attestation(self, framework, control_id, status, username, valid_until="", comment=""):
+        with self._conn() as c:
+            c.execute("INSERT INTO compliance_attestations (framework, control_id, status, username, attested, "
+                      "valid_until, comment_enc) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                      "ON CONFLICT(framework, control_id) DO UPDATE SET status=excluded.status, "
+                      "username=excluded.username, attested=excluded.attested, valid_until=excluded.valid_until, "
+                      "comment_enc=excluded.comment_enc",
+                      (framework, control_id, status, username, now()[:10], valid_until or None,
+                       self.cipher.encrypt(comment) if comment else None))
+
+    def delete_attestations(self, framework, control_id=None):
+        with self._conn() as c:
+            if control_id is None:
+                c.execute("DELETE FROM compliance_attestations WHERE framework=?", (framework,))
+                c.execute("DELETE FROM compliance_history WHERE framework=?", (framework,))
+            else:
+                c.execute("DELETE FROM compliance_attestations WHERE framework=? AND control_id=?",
+                          (framework, control_id))
+
+    def save_compliance_snapshot(self, day, rows):
+        """rows = [(framework, site, score, assessed percent, firewalls)]; replaces the lines of the day."""
+        with self._conn() as c:
+            c.execute("DELETE FROM compliance_history WHERE day=?", (day,))
+            c.executemany("INSERT INTO compliance_history (day, framework, site, score, assessed, firewalls) "
+                          "VALUES (?, ?, ?, ?, ?, ?)", [(day, *row) for row in rows])
+
+    def compliance_history(self, site="", limit=120):
+        """{framework: [{"date", "score", "assessed"}]} for a site ('' = every firewall), oldest first."""
+        with self._conn() as c:
+            rows = c.execute("SELECT day, framework, score, assessed FROM compliance_history WHERE site=? "
+                             "AND score IS NOT NULL ORDER BY day", (site,)).fetchall()
+        result = {}
+        for row in rows:
+            result.setdefault(row["framework"], []).append({"date": row["day"], "score": row["score"],
+                                                            "assessed": row["assessed"]})
+        return {name: points[-limit:] for name, points in result.items()}
 
     # ------------------------------------------------------------------ rule changes to validate
 

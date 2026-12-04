@@ -31,7 +31,7 @@ analysed on a schedule; a backup file is uploaded and kept as its own firewall.
 | [![Graphs](./img/web-graphs.png)](./img/web-graphs.png) | [![Zone matrix](./img/web-zone-matrix.png)](./img/web-zone-matrix.png) |
 | **Compare two analyses or two firewalls** | **Global search** |
 | [![Compare](./img/web-compare.png)](./img/web-compare.png) | [![Search](./img/web-search.png)](./img/web-search.png) |
-| **Remediation follow-up** | **Compliance (ISO 27001, CIS, NIS2, PCI DSS...)** |
+| **Remediation follow-up** | **Compliance: manual controls attested, history, PDF report** |
 | [![Remediation](./img/web-remediation.png)](./img/web-remediation.png) | [![Compliance](./img/web-compliance.png)](./img/web-compliance.png) |
 | **Trust zones: a level per zone, set before the analysis** | **Simulation: a DMZ to LAN rule is HIGH** |
 | [![Trust zones](./img/web-trust-zones.png)](./img/web-trust-zones.png) | [![Rule simulation with trust zones](./img/web-trust-simulate.png)](./img/web-trust-simulate.png) |
@@ -39,6 +39,8 @@ analysed on a schedule; a backup file is uploaded and kept as its own firewall.
 | [![Change review](./img/web-change-review.png)](./img/web-change-review.png) | [![Executive report](./img/web-executive.png)](./img/web-executive.png) |
 | **Cleanup plan: expired temporary rules, broad rules** | **History of the accepted-risk decisions** |
 | [![Cleanup plan](./img/web-cleanup.png)](./img/web-cleanup.png) | [![History](./img/web-accepted-history.png)](./img/web-accepted-history.png) |
+| **Compliance frameworks: packs, import / export, scope** | **Guided editor of a framework** |
+| [![Frameworks](./img/web-compliance-frameworks.png)](./img/web-compliance-frameworks.png) | [![Editor](./img/web-compliance-editor.png)](./img/web-compliance-editor.png) |
 | **Accounts and account review** | **Interactive HTML report** |
 | [![Users](./img/web-users-review.png)](./img/web-users-review.png) | [![HTML report](./img/html-report.png)](./img/html-report.png) |
 
@@ -47,7 +49,7 @@ analysed on a schedule; a backup file is uploaded and kept as its own firewall.
 | Folder | Package | What it is |
 |--------|---------|------------|
 | [`engine/`](engine/) | `pyfrc2g` | The engine and the command line tool: parsers, audit, change report, compliance policy, risk score, zone matrix, graphs, PDF / HTML / Excel / CSV reports, CISO Assistant upload. **Everything you need without a web interface.** |
-| [`web/`](web/) | `pyfrc2g-web` | The web application (Flask), which uses the engine: dashboard per environment, charts and graphs per firewall, API firewalls and uploaded files, four roles with per-firewall scopes, optional OpenID Connect sign-in and two-factor authentication, accepted risks with approval, renewal, history and expiry, trust zones, validation of the rule changes, temporary rules, remediation tracking, executive report, trends, rule review, cleanup plan, rule simulation, flow search, global search, compliance mapping, REST API and Prometheus metrics, alerts and scheduled reports by email, SIEM export, encrypted backups, data encrypted in SQLite. |
+| [`web/`](web/) | `pyfrc2g-web` | The web application (Flask), which uses the engine: dashboard per environment, charts and graphs per firewall, API firewalls and uploaded files, four roles with per-firewall scopes, optional OpenID Connect sign-in and two-factor authentication, accepted risks with approval, renewal, history and expiry, trust zones, compliance frameworks (packs, guided editor, attested manual controls, scope, history, PDF report), validation of the rule changes, temporary rules, remediation tracking, executive report, trends, rule review, cleanup plan, rule simulation, flow search, global search, compliance mapping, REST API and Prometheus metrics, alerts and scheduled reports by email, SIEM export, encrypted backups, data encrypted in SQLite. |
 
 Full documentation: [`engine/README.md`](engine/README.md) and [`web/README.md`](web/README.md).
 How the analysis works and how to read the results (risk score, findings, accepted risks, reports, CISO Assistant): [`HOW_IT_WORKS.md`](HOW_IT_WORKS.md) (also shown in the web application, page *How it works*).

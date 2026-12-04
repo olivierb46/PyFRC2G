@@ -1,0 +1,21 @@
+# SOC 2 (AICPA Trust Services Criteria), common criteria about logical access, monitoring and change management.
+# Indicative mapping of what the rule base analysis can tell; the manual controls are attested by a person.
+framework: SOC 2 (common criteria)
+description: Trust Services Criteria CC6 to CC8, the parts the firewall rules speak to
+controls:
+  - id: CC6.1
+    title: Logical access security measures protect the information assets
+    checks: [ANY_ANY, ZONE_TRUST]
+  - id: CC6.6
+    title: Protection against threats from outside the system boundaries
+    checks: [WAN_EXPOSED, ANY_ANY]
+  - id: CC6.7
+    title: Transmission of information restricted to authorised flows
+    checks: [ZONE_TRUST, PARTIAL_OVERLAP]
+  - id: CC7.2
+    title: Monitoring of the system for anomalies
+    manual: true
+    description: Monitoring tool, who reviews the alerts, review frequency.
+  - id: CC8.1
+    title: Changes are authorised, documented and tested
+    checks: [NO_DESCRIPTION, DISABLED, SHADOWED, REDUNDANT]

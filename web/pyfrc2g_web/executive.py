@@ -76,7 +76,8 @@ def _expiry(exceptions, names, include_global, today):
 
 def build(db, gateways, include_global_exceptions=True, today=None):
     """Return the figures of the executive report for these gateways (labelled, see access.labelled_gateways)."""
-    from pyfrc2g_web import changereview, exports, frameworks, remediation, review
+    from pyfrc2g_web import changereview, exports, remediation, review
+    from pyfrc2g_web import compliance as compliance_module
 
     today = today or date.today()
     names = {gw["name"] for gw in gateways}
@@ -123,13 +124,10 @@ def build(db, gateways, include_global_exceptions=True, today=None):
         temporary["expired"] += counted["temp_expired"]
         temporary["soon"] += sum(1 for r in reviewed if r["temp"] == "soon")
         temporary["rules_to_review"] += counted["never"] + counted["overdue"]
-    try:
-        custom = frameworks.parse_custom(db.settings().get("custom_frameworks") or "")
-    except frameworks.FrameworkError:
-        custom = ()
-    analysed = [{"name": item["gateway"]["name"], "data": item["data"]} for item in items if item["data"]]
-    compliance = [{"name": name, "score": value["score"]}
-                  for name, value in frameworks.evaluate(analysed, custom).items()]
+    compliance = [{"name": r["name"], "score": r["score"], "assessed": r["coverage"]["percent"],
+                   "to_attest": r["coverage"]["to_attest"]}
+                  for r in compliance_module.evaluate_all(items, compliance_module.catalogue(db.settings()),
+                                                          db.attestations(), today) if r["analysed"]]
     return {"generated": datetime.now().strftime("%Y-%m-%d %H:%M"), "today": today.isoformat(), "kpis": kpis,
             "trend": history, "environments": _group(rows, "environment"), "sites": _group(rows, "site"),
             "top": top, "accepted": _expiry(db.exceptions(), names, include_global_exceptions, today),
@@ -227,8 +225,9 @@ def to_pdf(report, scope):
                                            [[o["check"], o["gateway"], o["assignee"], o["due"]] for o in r["overdue"]],
                                            [50, 40, 40, 26])]
     story += [Spacer(1, 3 * mm), Paragraph("Compliance (controls met, indicative)", styles["Heading2"]),
-              table(["Framework", "Controls met"], [[f["name"], "-" if f["score"] is None else f"{f['score']} %"]
-                                                    for f in report["compliance"]], [80, 40])]
+              table(["Framework", "Automatic controls met", "Assessed", "To attest"],
+                    [[f["name"], "-" if f["score"] is None else f"{f['score']} %", f"{f['assessed']} %", f["to_attest"]]
+                     for f in report["compliance"]], [70, 40, 30, 30])]
     out = io.BytesIO()
     SimpleDocTemplate(out, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm,
                       bottomMargin=14 * mm, title=f"PyFRC2G executive report: {scope}").build(story)

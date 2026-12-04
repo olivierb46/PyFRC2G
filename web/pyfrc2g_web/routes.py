@@ -228,7 +228,14 @@ def dashboard():
         "average": round(sum(gw["score"] or 0 for gw in gateways) / len(gateways)) if gateways else None,
         "api": len([f for f in firewalls if f["enabled"]]),
     }
-    return render_template("dashboard.html", gateways=gateways, runs=runs, kpis=kpis, next_run=next_run,
+    from pyfrc2g_web import attention
+
+    visible = access.visible_gateways(db())
+    todo = attention.collect(db(), visible, runs, unrestricted=not access.is_restricted(),
+                             can_audit=security.can("audit"), can_approve=security.can("approve_risk"),
+                             can_attest=security.can("analyse"),
+                             reminder_days=current_app.config.get("RISK_REMINDER_DAYS", 14))
+    return render_template("dashboard.html", gateways=gateways, runs=runs, kpis=kpis, next_run=next_run, todo=todo,
                            schedule=db().settings().get("schedule"), sites=sites, tags=tags,
                            site=site, tag=tag, environments=environments, environment=request.args.get("env", ""),
                            by_environment=by_environment)
@@ -1065,49 +1072,253 @@ def owners_view():
                            no_owner=owners.NO_OWNER, months=int(db().settings().get("review_months") or 0))
 
 
-@bp.route("/compliance", methods=["GET", "POST"])
-@bp.route("/compliance.csv", endpoint="compliance_csv")
-@login_required
-def compliance():
-    """Compliance with security frameworks, from the audit findings of the firewalls the user may see."""
-    from pyfrc2g_web import frameworks
-
-    if request.method == "POST":
-        if not security.can("manage"):
-            abort(403)
-        text = request.form.get("custom_frameworks", "").strip()[:20000]
-        try:
-            frameworks.parse_custom(text)
-        except frameworks.FrameworkError as e:
-            flash(str(e), "error")
-            return render_compliance(text)
-        db().save_settings({"custom_frameworks": text})
-        db().add_event(g.user["username"], "custom frameworks changed", f"{len(text.splitlines())} line(s)")
-        flash("Frameworks saved.", "ok")
-        return redirect(url_for("main.compliance"))
-    return render_compliance(None)
-
-
-def render_compliance(draft):
-    """Compliance page (or CSV). `draft` is an unsaved text of the editor to show again after an error."""
-    from pyfrc2g_web import exports, frameworks
+def _compliance_items():
+    """(filtered gateways, export items with their latest analysis, site, tag) of the compliance views."""
+    from pyfrc2g_web import exports
 
     _, gateways, sites, tags, site, tag = _filtered_gateways()
-    items = [{"name": gw["name"], "data": item["data"]}
-             for gw, item in zip(gateways, exports.collect(db(), gateways))]
-    saved = db().settings().get("custom_frameworks") or ""
-    try:
-        custom = frameworks.parse_custom(saved)
-    except frameworks.FrameworkError:
-        custom = []
-    result = frameworks.evaluate(items, custom)
+    return exports.collect(db(), gateways), sites, tags, site, tag
+
+
+@bp.route("/compliance")
+@bp.route("/compliance.csv", endpoint="compliance_csv")
+@bp.route("/compliance.pdf", endpoint="compliance_pdf")
+@login_required
+def compliance():
+    """
+    Compliance with the frameworks, from the latest analysis of the firewalls the user may see: the page, the CSV and
+    the PDF report of one framework (?framework=NAME).
+    """
+    from datetime import date
+
+    from pyfrc2g_web import compliance as comp
+
+    comp.migrate_legacy(db())
+    comp.maybe_snapshot(db())
+    items, sites, tags, site, tag = _compliance_items()
+    catalogue = comp.catalogue(db().settings())
+    pdf = request.endpoint == "main.compliance_pdf"
+    results = comp.evaluate_all(items, catalogue, db().attestations(), evidence=pdf)
     if request.endpoint == "main.compliance_csv":
         db().add_event(g.user["username"], "export", "compliance csv")
-        return Response(frameworks.to_csv(result), mimetype="text/csv", headers={
+        return Response(comp.to_csv(results), mimetype="text/csv", headers={
             "Content-Disposition": 'attachment; filename="pyfrc2g-compliance.csv"'})
-    return render_template("compliance.html", result=result, analysed=sum(1 for i in items if i["data"]),
-                           sites=sites, tags=tags, site=site, tag=tag, custom_text=saved if draft is None else draft,
-                           known_checks=frameworks.KNOWN_CHECKS)
+    if pdf:
+        result = next((r for r in results if r["name"] == request.args.get("framework")), None)
+        if result is None:
+            abort(404)
+        label = " · ".join(part for part in (f"site {site}" if site else "", f"tag {tag}" if tag else "") if part)
+        history = db().compliance_history(site).get(result["name"], [])
+        db().add_event(g.user["username"], "export", f"compliance report {result['name']}")
+        response = Response(comp.to_pdf(result, history, label or "all firewalls"), mimetype="application/pdf")
+        response.headers["Content-Disposition"] = (
+            f'attachment; filename="pyfrc2g-compliance-{date.today():%Y%m%d}.pdf"')
+        return response
+    return render_template("compliance.html", results=results, analysed=sum(1 for i in items if i["data"]),
+                           sites=sites, tags=tags, site=site, tag=tag, history=db().compliance_history(site),
+                           can_attest=security.can("analyse") and not access.is_restricted(),
+                           today=date.today().isoformat())
+
+
+@bp.route("/compliance/attest", methods=["POST"])
+@permission_required("analyse")
+def compliance_attest():
+    """Attest a manual control: met or not met, until a date, with a comment (or clear the attestation)."""
+    import re
+    from datetime import date
+
+    from pyfrc2g_web import compliance as comp
+
+    if access.is_restricted():
+        abort(403)  # An attestation is about the whole framework, not the firewalls of a scope.
+    framework = comp.find(db().settings(), request.form.get("framework", ""))
+    control = next((c for c in (framework or {}).get("controls", []) if c["id"] == request.form.get("control")
+                    and c["manual"]), None)
+    if control is None:
+        abort(404)
+    status = request.form.get("status", "")
+    until = request.form.get("valid_until", "").strip()
+    comment = request.form.get("comment", "").strip()[:500]
+    if status == "clear":
+        db().delete_attestations(framework["name"], control["id"])
+        db().add_event(g.user["username"], "control attestation cleared", f"{framework['name']} {control['id']}")
+        flash("Attestation cleared.", "ok")
+    elif status not in ("met", "not_met"):
+        flash("Choose met or not met.", "error")
+    elif until and (not re.match(r"^\d{4}-\d{2}-\d{2}$", until) or until < date.today().isoformat()):
+        flash("Valid until: a future date (YYYY-MM-DD), or empty.", "error")
+    else:
+        db().set_attestation(framework["name"], control["id"], status, g.user["username"], until, comment)
+        db().add_event(g.user["username"], "control attested",
+                       f"{framework['name']} {control['id']}: {status}" + (f" until {until}" if until else ""))
+        flash(f"Control {control['id']} attested: {'met' if status == 'met' else 'not met'}.", "ok")
+    return redirect(url_for("main.compliance") + "#" + framework["name"].replace(" ", "-"))
+
+
+# --- Management of the frameworks (administrators) ---------------------------------------------
+
+def _framework_choices():
+    """Sites, tags, environments and firewall names to suggest in the scope of a framework."""
+    gateways = access.labelled_gateways(db())
+    return {"sites": sorted({gw["site"] for gw in gateways if gw["site"]}),
+            "tags": sorted({t for gw in gateways for t in gw["tags"]}),
+            "environments": sorted({gw["environment"] for gw in gateways if gw["environment"]}),
+            "firewalls": sorted(gw["name"] for gw in gateways)}
+
+
+@bp.route("/compliance/frameworks")
+@admin_required
+def compliance_frameworks():
+    """The frameworks: built-in, packs and your own; import, duplicate, export, switch off, scope."""
+    from pyfrc2g_web import compliance as comp
+
+    comp.migrate_legacy(db())
+    return render_template("compliance_frameworks.html", frameworks=comp.catalogue(db().settings()),
+                           describe=comp.describe_scope, pack_dir="web/pyfrc2g_web/frameworks")
+
+
+def _framework_from_form(form, name):
+    """The framework of the edit form (controls in rows c<i>_id, c<i>_title, ...); raises FrameworkError."""
+    from pyfrc2g_web import compliance as comp
+
+    controls = []
+    for i in range(min(form.get("rows", type=int, default=0), 120)):
+        control_id, title = form.get(f"c{i}_id", "").strip(), form.get(f"c{i}_title", "").strip()
+        if not control_id and not title:
+            continue
+        checks = form.getlist(f"c{i}_checks") + [c for c in form.get(f"c{i}_extra", "").split(",") if c.strip()]
+        controls.append({"id": control_id, "title": title, "manual": form.get(f"c{i}_kind") == "manual",
+                         "checks": checks, "description": form.get(f"c{i}_desc", "")})
+    return comp.normalise({"framework": name, "description": form.get("description", ""), "controls": controls,
+                           "scope": {key: form.get(f"scope_{key}", "") for key in comp.SCOPE_KEYS}})
+
+
+@bp.route("/compliance/frameworks/edit", methods=["GET", "POST"])
+@admin_required
+def compliance_framework_edit():
+    """Create or edit a framework of your own (name fixed once created); the scope of any framework."""
+    from pyfrc2g_web import compliance as comp
+    from pyfrc2g_web import frameworks as legacy
+
+    name = request.args.get("name", "").strip()  # The framework being edited; a new one is named in the form.
+    existing = comp.find(db().settings(), name) if name else None
+    if name and existing is None:
+        abort(404)
+    editable = existing is None or existing["source"] == "custom"
+    framework = existing or {"name": "", "description": "", "source": "custom", "scope": comp._scope(None),
+                             "controls": [], "enabled": True}
+    if request.method == "POST":
+        try:
+            if editable:
+                framework = _framework_from_form(request.form, name or request.form.get("name", ""))
+                if not existing and comp.find(db().settings(), framework["name"]):
+                    raise legacy.FrameworkError(f"The framework {framework['name']!r} already exists.")
+                comp.save_custom(db(), framework)
+                db().add_event(g.user["username"], "framework saved", framework["name"])
+            else:
+                scope = comp._scope({key: request.form.get(f"scope_{key}", "") for key in comp.SCOPE_KEYS})
+                comp.set_scope(db(), name, scope)
+                db().add_event(g.user["username"], "framework scope changed", name)
+        except legacy.FrameworkError as e:
+            flash(str(e), "error")
+            framework = dict(framework, source="custom") if editable else framework
+        else:
+            flash("Framework saved." if editable else "Scope saved.", "ok")
+            return redirect(url_for("main.compliance_frameworks"))
+    rows = len(framework["controls"]) + 3
+    return render_template("compliance_framework_edit.html", fw=framework, editable=editable, rows=rows,
+                           is_new=existing is None, known_checks=legacy.CHECK_HELP, choices=_framework_choices())
+
+
+@bp.route("/compliance/frameworks/duplicate", methods=["POST"])
+@admin_required
+def compliance_framework_duplicate():
+    from pyfrc2g_web import compliance as comp
+
+    source = comp.find(db().settings(), request.form.get("name", ""))
+    if source is None:
+        abort(404)
+    copy = dict(source, name=comp.unique_name(db().settings(), source["name"]), source="custom")
+    try:
+        comp.save_custom(db(), copy, source["scope"])
+    except comp.FrameworkError as e:
+        flash(str(e), "error")
+        return redirect(url_for("main.compliance_frameworks"))
+    db().add_event(g.user["username"], "framework duplicated", f"{source['name']} -> {copy['name']}")
+    flash(f"Copy created: {copy['name']}. Edit it to adapt the controls.", "ok")
+    return redirect(url_for("main.compliance_framework_edit", name=copy["name"]))
+
+
+@bp.route("/compliance/frameworks/delete", methods=["POST"])
+@admin_required
+def compliance_framework_delete():
+    from pyfrc2g_web import compliance as comp
+
+    framework = comp.find(db().settings(), request.form.get("name", ""))
+    if framework is None or framework["source"] != "custom":
+        abort(404)  # Only the frameworks of your own can be deleted.
+    comp.delete_custom(db(), framework["name"])
+    db().add_event(g.user["username"], "framework deleted", framework["name"])
+    flash(f"{framework['name']} deleted, with its attestations and history.", "ok")
+    return redirect(url_for("main.compliance_frameworks"))
+
+
+@bp.route("/compliance/frameworks/toggle", methods=["POST"])
+@admin_required
+def compliance_framework_toggle():
+    from pyfrc2g_web import compliance as comp
+
+    framework = comp.find(db().settings(), request.form.get("name", ""))
+    if framework is None:
+        abort(404)
+    comp.set_enabled(db(), framework["name"], not framework["enabled"])
+    db().add_event(g.user["username"], "framework switched " + ("off" if framework["enabled"] else "on"),
+                   framework["name"])
+    return redirect(url_for("main.compliance_frameworks"))
+
+
+@bp.route("/compliance/frameworks/export")
+@admin_required
+def compliance_framework_export():
+    import re
+
+    from pyfrc2g_web import compliance as comp
+
+    framework = comp.find(db().settings(), request.args.get("name", ""))
+    if framework is None:
+        abort(404)
+    db().add_event(g.user["username"], "export", f"framework {framework['name']}")
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", framework["name"]).strip("-").lower() or "framework"
+    return Response(comp.to_yaml(framework), mimetype="text/plain", headers={
+        "Content-Disposition": f'attachment; filename="framework-{slug}.yml"'})
+
+
+@bp.route("/compliance/frameworks/import", methods=["POST"])
+@admin_required
+def compliance_framework_import():
+    """Import a framework file (YAML or JSON), uploaded or pasted."""
+    from pyfrc2g_web import compliance as comp
+
+    upload = request.files.get("file")
+    text = upload.read(comp.MAX_FILE_BYTES + 1).decode("utf-8", "replace") if upload and upload.filename \
+        else request.form.get("text", "")
+    if not text.strip():
+        flash("Choose a file or paste the framework.", "error")
+        return redirect(url_for("main.compliance_frameworks"))
+    try:
+        framework = comp.parse_pack(text)
+        taken = comp.find(db().settings(), framework["name"])
+        if taken and (taken["source"] != "custom" or request.form.get("replace") != "1"):
+            raise comp.FrameworkError(
+                f"The framework {framework['name']!r} already exists"
+                + (" (tick 'replace' to overwrite your own)." if taken["source"] == "custom" else "."))
+        comp.save_custom(db(), framework)
+    except comp.FrameworkError as e:
+        flash(str(e), "error")
+    else:
+        db().add_event(g.user["username"], "framework imported", framework["name"])
+        flash(f"{framework['name']} imported ({len(framework['controls'])} controls).", "ok")
+    return redirect(url_for("main.compliance_frameworks"))
 
 
 # ---------------------------------------------------------------------------
