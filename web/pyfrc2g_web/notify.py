@@ -813,7 +813,34 @@ def report_job(db, schedule, cfg, today=None):
         if cfg["base_url"]:
             lines.append(cfg["base_url"])
         return {"subject": clean(f"[PyFRC2G] Summary {schedule['name']} - {today:%Y-%m-%d}", 150), "lines": lines}
-    content, mime = exports.build(schedule["format"], exports.collect(db, gateways), scope)
+    from pyfrc2g_web import branding as brand
+
+    logo = brand.get(db.settings())
+    if schedule["format"] == "executive":  # The executive report as a PDF.
+        from pyfrc2g_web import executive
+
+        content = executive.to_pdf(executive.build(db, gateways), scope, logo)
+        return {"subject": clean(f"[PyFRC2G] Executive report {schedule['name']} - {today:%Y-%m-%d}", 150),
+                "lines": [f"Scheduled executive report: {clean(schedule['name'], 80)}", f"Scope: {clean(scope, 80)}",
+                          f"Firewalls: {len(gateways)}"] + ([cfg["base_url"]] if cfg["base_url"] else []),
+                "attachments": [(f"pyfrc2g-executive-{today:%Y%m%d}.pdf", "application/pdf", content)]}
+    if schedule["format"] == "compliance":  # One PDF per framework that is switched on.
+        from pyfrc2g_web import compliance
+
+        items = exports.collect(db, gateways)
+        results = [r for r in compliance.evaluate_all(items, compliance.catalogue(db.settings()), db.attestations(),
+                                                      evidence=True) if r["analysed"]][:12]
+        history = db.compliance_history(schedule["site"] or "")
+        files = []
+        for r in results:
+            slug = re.sub(r"[^A-Za-z0-9]+", "-", r["name"]).strip("-").lower()
+            files.append((f"pyfrc2g-compliance-{slug}-{today:%Y%m%d}.pdf", "application/pdf",
+                          compliance.to_pdf(r, history.get(r["name"], []), scope, logo)))
+        return {"subject": clean(f"[PyFRC2G] Compliance reports {schedule['name']} - {today:%Y-%m-%d}", 150),
+                "lines": [f"Scheduled compliance reports: {clean(schedule['name'], 80)}", f"Scope: {clean(scope, 80)}",
+                          f"Frameworks: {len(files)}"] + ([cfg["base_url"]] if cfg["base_url"] else []),
+                "attachments": files}
+    content, mime = exports.build(schedule["format"], exports.collect(db, gateways), scope, logo)
     name = f"pyfrc2g-report-{today:%Y%m%d}.{schedule['format']}"
     lines = [f"Scheduled report: {clean(schedule['name'], 80)}", f"Scope: {clean(scope, 80)}",
              f"Firewalls: {len(gateways)}"]

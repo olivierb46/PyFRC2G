@@ -1,0 +1,17 @@
+# Policies about the isolation of the zones. The interface names (GUEST, DMZ, IOT, LAN) are examples: use the ones
+# of your firewall (the interface id, such as opt1, or its description).
+pack: Segmentation
+description: Low-trust zones must not reach the internal network
+policies:
+  - id: guest-isolated-from-lan
+    description: The guest network must not reach the LAN
+    severity: HIGH
+    match: {interface: GUEST, action: pass, destination: lan}
+  - id: dmz-not-to-lan
+    description: The DMZ must not initiate connections to the LAN
+    severity: HIGH
+    match: {interface: DMZ, action: pass, destination: lan}
+  - id: iot-isolated-from-lan
+    description: IoT devices must not reach the LAN
+    severity: HIGH
+    match: {interface: IOT, action: pass, destination: lan}

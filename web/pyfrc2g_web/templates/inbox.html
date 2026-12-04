@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block title %}Inbox{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Inbox</h1>
+<div class="sub">What is waiting for a person or worth knowing: rule changes to validate, accepted risks proposed or about to expire, temporary rules past their end date, rules to review, overdue fixes, failed reports. Newest first; what you have not seen yet is highlighted.</div></div>
+<div class="actions">{% if unread %}<form class="inline" method="post">{{ csrf() }}<button class="btn secondary">Mark all as read ({{ unread }})</button></form>{% endif %}</div></div>
+{% if items %}
+<ul class="attention">{% for e in items %}<li class="{{ 'medium' if e.unread else 'info' }}"><span class="what"><b>{{ e.action }}</b>{% if e.unread %} <span class="badge MEDIUM">new</span>{% endif %}<div class="small muted">{{ e.detail }}</div></span><span class="muted small nowrap">{{ e.time }}</span>{% if e.endpoint %}<a class="btn small secondary" href="{{ url_for(e.endpoint) }}">Open</a>{% endif %}</li>{% endfor %}</ul>
+{% else %}<div class="card empty">Nothing to report: no event waits for you.</div>{% endif %}
+{% endblock %}

@@ -2,30 +2,133 @@
 (function () {
   "use strict";
 
-  // Filterable tables: <table data-filter> with a search box (data-search="id") and per-column inputs.
+  // Tables: <table data-filter> with a search box (data-search="id") and per-column inputs. Also: sort by clicking a
+  // header, choose the columns, export what is shown as CSV, and pages (50 rows by default) for the long ones.
+  var storage = {
+    get: function (key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } },
+    set: function (key, value) { try { window.localStorage.setItem(key, value); } catch (e) { /* blocked */ } }
+  };
+  function csvCell(text) {
+    text = String(text).replace(/\s+/g, " ").trim();
+    if (/^[=+\-@]/.test(text)) text = "'" + text;  // A spreadsheet would run it as a formula.
+    return '"' + text.replace(/"/g, '""') + '"';
+  }
+  function compare(a, b) {
+    var x = parseFloat(a.replace(/[, ]/g, "")), y = parseFloat(b.replace(/[, ]/g, ""));
+    if (!isNaN(x) && !isNaN(y) && /^[-+]?[\d.,\s]+$/.test(a) && /^[-+]?[\d.,\s]+$/.test(b)) return x - y;
+    return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+  }
   document.querySelectorAll("table[data-filter]").forEach(function (table) {
     var inputs = table.querySelectorAll("tr.filters input");
     var search = table.dataset.search ? document.getElementById(table.dataset.search) : null;
     var counter = table.dataset.count ? document.getElementById(table.dataset.count) : null;
-    var rows = Array.prototype.slice.call(table.tBodies[0].rows);
-    function apply() {
+    var tools = search ? search.parentElement : null;
+    var body = table.tBodies[0];
+    var rows = Array.prototype.slice.call(body.rows);
+    var headers = Array.prototype.slice.call(table.tHead.rows[0].cells);
+    var name = (table.dataset.search || "table").replace(/-search$/, "");
+    var state = { sort: -1, dir: 1, page: 0, size: parseInt(storage.get("pyfrc2g.size") || "50", 10), cols: {} };
+    try { state.cols = JSON.parse(storage.get("pyfrc2g.cols." + name) || "{}"); } catch (e) { state.cols = {}; }
+    var pager = null;
+
+    function render() {
       var global = search ? search.value.toLowerCase() : "";
       var values = Array.prototype.map.call(inputs, function (i) { return i.value.toLowerCase(); });
-      var shown = 0;
-      rows.forEach(function (row) {
-        var ok = true;
-        for (var i = 0; i < values.length && ok; i++) {
-          if (values[i] && row.cells[i] && row.cells[i].textContent.toLowerCase().indexOf(values[i]) === -1) ok = false;
+      if (state.sort >= 0) {
+        var key = function (row) { return row.cells[state.sort] ? row.cells[state.sort].textContent.trim() : ""; };
+        rows.sort(function (a, b) { return state.dir * compare(key(a), key(b)); });
+        rows.forEach(function (row) { body.appendChild(row); });
+      }
+      var matching = rows.filter(function (row) {
+        for (var i = 0; i < values.length; i++) {
+          if (values[i] && row.cells[i] && row.cells[i].textContent.toLowerCase().indexOf(values[i]) === -1) return false;
         }
-        if (ok && global && row.textContent.toLowerCase().indexOf(global) === -1) ok = false;
-        row.hidden = !ok;
-        if (ok) shown++;
+        return !global || row.textContent.toLowerCase().indexOf(global) !== -1;
       });
-      if (counter) counter.textContent = shown + " / " + rows.length;
+      var size = state.size > 0 ? state.size : matching.length || 1;
+      var pages = Math.max(1, Math.ceil(matching.length / size));
+      state.page = Math.min(state.page, pages - 1);
+      var first = state.page * size;
+      rows.forEach(function (row) { row.hidden = true; });
+      matching.forEach(function (row, i) { row.hidden = !(i >= first && i < first + size); });
+      if (counter) counter.textContent = matching.length + " / " + rows.length;
+      if (pager) {
+        pager.hidden = rows.length <= 25;
+        pager.querySelector(".pager-info").textContent = "page " + (state.page + 1) + " / " + pages;
+        pager.querySelector(".pager-prev").disabled = state.page === 0;
+        pager.querySelector(".pager-next").disabled = state.page >= pages - 1;
+      }
+      headers.forEach(function (th, i) {
+        th.setAttribute("aria-sort", i === state.sort ? (state.dir > 0 ? "ascending" : "descending") : "none");
+      });
+      return matching;
     }
-    inputs.forEach(function (i) { i.addEventListener("input", apply); });
-    if (search) search.addEventListener("input", apply);
-    apply();
+    function applyColumns() {
+      var rowsAll = [table.tHead.rows[0], table.querySelector("tr.filters")].concat(rows);
+      rowsAll.forEach(function (tr) {
+        if (!tr) return;
+        Array.prototype.forEach.call(tr.cells, function (cell, i) { cell.hidden = !!state.cols[i]; });
+      });
+    }
+    function reset() { state.page = 0; render(); }
+
+    // Sort: a click on a header (not on the filter row).
+    headers.forEach(function (th, i) {
+      if (!th.textContent.trim()) return;
+      th.classList.add("sortable"); th.tabIndex = 0;
+      var go = function () { state.dir = state.sort === i ? -state.dir : 1; state.sort = i; reset(); };
+      th.addEventListener("click", go);
+      th.addEventListener("keydown", function (event) { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); go(); } });
+    });
+    inputs.forEach(function (i) { i.addEventListener("input", reset); });
+    if (search) search.addEventListener("input", reset);
+
+    if (tools) {
+      // Columns, CSV and the size of the pages.
+      var columns = document.createElement("details"); columns.className = "columns-menu";
+      var summary = document.createElement("summary"); summary.textContent = "Columns"; columns.appendChild(summary);
+      var list = document.createElement("div"); list.className = "columns-list"; columns.appendChild(list);
+      headers.forEach(function (th, i) {
+        if (!th.textContent.trim()) return;
+        var label = document.createElement("label"); label.className = "check";
+        var box = document.createElement("input"); box.type = "checkbox"; box.checked = !state.cols[i];
+        box.addEventListener("change", function () {
+          if (box.checked) delete state.cols[i]; else state.cols[i] = 1;
+          storage.set("pyfrc2g.cols." + name, JSON.stringify(state.cols)); applyColumns();
+        });
+        label.appendChild(box); label.appendChild(document.createTextNode(" " + th.textContent.trim())); list.appendChild(label);
+      });
+      var csv = document.createElement("button"); csv.type = "button"; csv.className = "btn small secondary"; csv.textContent = "CSV";
+      csv.title = "Download what is shown (every page) as a CSV file";
+      csv.addEventListener("click", function () {
+        var kept = headers.map(function (th, i) { return i; }).filter(function (i) { return !state.cols[i] && headers[i].textContent.trim(); });
+        var lines = [kept.map(function (i) { return csvCell(headers[i].textContent); }).join(",")];
+        render();
+        var values = Array.prototype.map.call(inputs, function (input) { return input.value.toLowerCase(); });
+        var global = search ? search.value.toLowerCase() : "";
+        rows.forEach(function (row) {
+          for (var i = 0; i < values.length; i++) { if (values[i] && row.cells[i] && row.cells[i].textContent.toLowerCase().indexOf(values[i]) === -1) return; }
+          if (global && row.textContent.toLowerCase().indexOf(global) === -1) return;
+          lines.push(kept.map(function (i) { return csvCell(row.cells[i] ? row.cells[i].textContent : ""); }).join(","));
+        });
+        var blob = new Blob(["\ufeff" + lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+        var link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = name + ".csv";
+        document.body.appendChild(link); link.click(); link.remove(); setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+      });
+      var sizes = document.createElement("select"); sizes.setAttribute("aria-label", "Rows per page"); sizes.className = "page-size";
+      [[25, "25"], [50, "50"], [100, "100"], [250, "250"], [0, "all"]].forEach(function (option) {
+        var element = document.createElement("option"); element.value = option[0]; element.textContent = option[1] + " rows";
+        if (option[0] === state.size) element.selected = true; sizes.appendChild(element);
+      });
+      sizes.addEventListener("change", function () { state.size = parseInt(sizes.value, 10); storage.set("pyfrc2g.size", String(state.size)); reset(); });
+      pager = document.createElement("span"); pager.className = "pager";
+      pager.innerHTML = '<button type="button" class="btn small secondary pager-prev" aria-label="Previous page">‹</button> <span class="pager-info"></span> <button type="button" class="btn small secondary pager-next" aria-label="Next page">›</button>';
+      pager.querySelector(".pager-prev").addEventListener("click", function () { state.page--; render(); });
+      pager.querySelector(".pager-next").addEventListener("click", function () { state.page++; render(); });
+      tools.appendChild(columns); tools.appendChild(csv); tools.appendChild(sizes); tools.appendChild(pager);
+    }
+    applyColumns();
+    render();
   });
 
   // <input type="checkbox" data-check-all="table-id">: tick or untick the visible row checkboxes of a table.
@@ -58,6 +161,38 @@
     });
   });
 
+  // Rule detail: a link marked data-rule-detail opens the rule in a side panel (the link itself is the full page).
+  var drawerLinks = document.querySelectorAll("a[data-rule-detail]");
+  if (drawerLinks.length) {
+    var opener = null;
+    var closeDrawer = function () {
+      var overlay = document.querySelector(".drawer-overlay"), drawer = document.querySelector(".drawer");
+      if (overlay) overlay.remove();
+      if (drawer) drawer.remove();
+      if (opener) opener.focus();
+    };
+    document.addEventListener("click", function (event) {
+      var link = event.target.closest && event.target.closest("a[data-rule-detail]");
+      if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+      event.preventDefault();
+      opener = link;
+      fetch(link.href + (link.href.indexOf("?") < 0 ? "?" : "&") + "partial=1", { credentials: "same-origin" })
+        .then(function (response) { if (!response.ok) throw new Error(response.status); return response.text(); })
+        .then(function (html) {
+          closeDrawer();
+          var overlay = document.createElement("div"); overlay.className = "drawer-overlay";
+          var drawer = document.createElement("aside"); drawer.className = "drawer";
+          drawer.setAttribute("role", "dialog"); drawer.setAttribute("aria-modal", "true"); drawer.setAttribute("aria-label", "Rule detail");
+          var close = document.createElement("button"); close.type = "button"; close.className = "btn small secondary drawer-close"; close.textContent = "Close";
+          close.addEventListener("click", closeDrawer); overlay.addEventListener("click", closeDrawer);
+          drawer.appendChild(close); drawer.insertAdjacentHTML("beforeend", html);
+          document.body.appendChild(overlay); document.body.appendChild(drawer); close.focus();
+        })
+        .catch(function () { window.location.href = link.href; });
+    });
+    document.addEventListener("keydown", function (event) { if (event.key === "Escape") closeDrawer(); });
+  }
+
   // Menu of a narrow screen.
   var side = document.querySelector(".sidebar"), toggle = document.querySelector(".menu-toggle");
   if (side && toggle) {
@@ -88,6 +223,112 @@
       label();
     });
   }
+
+  // Multi-select with suggestions: <input data-multiselect list="datalist-id"> becomes chips with a search box over the
+  // suggestions (free entry allowed); the original field keeps its name and a comma separated value, so the server
+  // does not change. data-multiselect="prefixed" is for the firewall scopes ("site: Paris; tag: prod; fw: fw1").
+  document.querySelectorAll("input[data-multiselect]").forEach(function (original) {
+    var prefixed = original.dataset.multiselect === "prefixed";
+    var datalist = original.getAttribute("list") ? document.getElementById(original.getAttribute("list")) : null;
+    var options = datalist ? Array.prototype.map.call(datalist.options, function (o) { return o.value; }) : [];
+    var values = [], active = -1;
+    function unique(list) { var seen = {}; return list.filter(function (v) { var k = v.toLowerCase(); if (!v || seen[k]) return false; seen[k] = 1; return true; }); }
+    function parse(text) {
+      if (!prefixed) return unique(text.split(",").map(function (v) { return v.trim(); }));
+      var out = [];
+      text.split(/[;\n]/).forEach(function (part) {
+        var at = part.indexOf(":");
+        if (at < 0) { if (part.trim()) out.push(part.trim()); return; }
+        var label = part.slice(0, at).trim();
+        part.slice(at + 1).split(",").forEach(function (item) { if (item.trim()) out.push(label + ": " + item.trim()); });
+      });
+      return unique(out);
+    }
+    function normalise(text) {
+      text = text.trim();
+      if (!prefixed || /^(sites?|tags?|fw|firewalls?)\s*:/i.test(text)) return text;
+      var found = options.filter(function (o) { return o.toLowerCase().replace(/^[a-z]+:\s*/, "") === text.toLowerCase(); });
+      return found.length === 1 ? found[0] : "";  // A bare name that matches one suggestion; else nothing.
+    }
+    var wrap = document.createElement("div"); wrap.className = "ms";
+    var chips = document.createElement("span"); chips.className = "ms-chips";
+    var field = document.createElement("input"); field.type = "text"; field.className = "ms-input"; field.autocomplete = "off";
+    field.setAttribute("role", "combobox"); field.setAttribute("aria-expanded", "false"); field.setAttribute("aria-autocomplete", "list");
+    var list = document.createElement("ul"); list.className = "ms-list"; list.setAttribute("role", "listbox"); list.hidden = true;
+    var hiddenId = original.id;
+    if (hiddenId) { original.id = hiddenId + "-value"; field.id = hiddenId; }
+    field.placeholder = original.getAttribute("placeholder") || "";
+    original.type = "hidden"; original.removeAttribute("list");
+    original.parentNode.insertBefore(wrap, original);
+    wrap.appendChild(chips); wrap.appendChild(field); wrap.appendChild(list); wrap.appendChild(original);
+    values = parse(original.value);
+
+    function sync() {
+      original.value = values.join(prefixed ? "; " : ", ");
+      chips.textContent = "";
+      values.forEach(function (value) {
+        var chip = document.createElement("span"); chip.className = "ms-chip"; chip.textContent = value;
+        var remove = document.createElement("button"); remove.type = "button"; remove.className = "ms-x"; remove.textContent = "×";
+        remove.setAttribute("aria-label", "Remove " + value);
+        remove.addEventListener("click", function () { values = values.filter(function (v) { return v !== value; }); sync(); field.focus(); });
+        chip.appendChild(remove); chips.appendChild(chip);
+      });
+      field.placeholder = values.length ? "" : (original.getAttribute("placeholder") || "");
+    }
+    function add(text) {
+      text = normalise(text);
+      if (text) { values = unique(values.concat([text])); sync(); }
+      field.value = ""; close();
+    }
+    function close() { list.hidden = true; active = -1; field.setAttribute("aria-expanded", "false"); }
+    function open() {
+      var query = field.value.trim().toLowerCase();
+      var taken = values.map(function (v) { return v.toLowerCase(); });
+      var matches = options.filter(function (o) { return taken.indexOf(o.toLowerCase()) < 0 && (!query || o.toLowerCase().indexOf(query) >= 0); }).slice(0, 40);
+      list.textContent = ""; active = -1;
+      matches.forEach(function (option, i) {
+        var item = document.createElement("li"); item.setAttribute("role", "option"); item.textContent = option;
+        item.addEventListener("mousedown", function (event) { event.preventDefault(); add(option); field.focus(); open(); });
+        list.appendChild(item);
+      });
+      list.hidden = !matches.length; field.setAttribute("aria-expanded", matches.length ? "true" : "false");
+    }
+    function highlight(step) {
+      var items = list.children; if (!items.length) return;
+      active = (active + step + items.length) % items.length;
+      Array.prototype.forEach.call(items, function (item, i) { item.classList.toggle("active", i === active); });
+    }
+    field.addEventListener("input", open);
+    field.addEventListener("focus", open);
+    field.addEventListener("blur", function () { if (field.value.trim()) add(field.value); else close(); });
+    field.addEventListener("keydown", function (event) {
+      if (event.key === "ArrowDown") { event.preventDefault(); if (list.hidden) open(); highlight(1); }
+      else if (event.key === "ArrowUp") { event.preventDefault(); highlight(-1); }
+      else if (event.key === "Enter" || (event.key === "," && !prefixed)) {
+        event.preventDefault();
+        if (active >= 0 && list.children[active]) add(list.children[active].textContent); else if (field.value.trim()) add(field.value);
+        else if (event.key === "Enter") field.form && field.form.requestSubmit();
+      }
+      else if (event.key === "Escape") { close(); }
+      else if (event.key === "Backspace" && !field.value && values.length) { values.pop(); sync(); open(); }
+    });
+    wrap.addEventListener("click", function (event) { if (event.target === wrap || event.target === chips) field.focus(); });
+    sync();
+  });
+
+  // <details data-remember="key">: remembers in this browser whether it was left open or folded.
+  document.querySelectorAll("details[data-remember]").forEach(function (details) {
+    var key = "pyfrc2g.open." + details.dataset.remember;
+    var stored = storage.get(key);
+    if (stored === "closed") details.open = false;
+    details.addEventListener("toggle", function () { storage.set(key, details.open ? "open" : "closed"); });
+  });
+
+  // Progress bars (the width comes from a class: no inline style).
+  document.querySelectorAll(".gs-fill[data-total]").forEach(function (bar) {
+    var total = parseInt(bar.dataset.total, 10) || 1, done = parseInt(bar.dataset.done, 10) || 0;
+    bar.className = "gs-fill p" + Math.round(100 * done / total);
+  });
 
   // A field that fails the browser validation inside a closed <details> would block the form without a message:
   // open it so that the field can be seen.

@@ -139,7 +139,7 @@ def build(db, gateways, include_global_exceptions=True, today=None):
             "temporary": temporary, "compliance": compliance}
 
 
-def to_pdf(report, scope):
+def to_pdf(report, scope, branding=None):
     """The report as a PDF (A4 portrait): returns the bytes."""
     from reportlab.graphics.shapes import Drawing, Line, PolyLine, String
     from reportlab.lib import colors
@@ -163,7 +163,9 @@ def to_pdf(report, scope):
         return t
 
     k = report["kpis"]
-    story = [Paragraph("Firewall security: executive report", styles["Title"]),
+    from pyfrc2g_web import branding as brand
+
+    story = brand.flowables(branding, styles, mm) + [Paragraph("Firewall security: executive report", styles["Title"]),
              Paragraph(escape(f"Scope: {scope} · generated {report['generated']} by PyFRC2G"), styles["Normal"]),
              Spacer(1, 4 * mm)]
     delta = "" if k["delta"] is None else f" ({k['delta']:+d} since {k['since']})"

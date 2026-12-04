@@ -121,7 +121,7 @@ pip install .
 Without cloning (git required):
 
 ```bash
-pip install "pyfrc2g @ git+https://github.com/olivierb46/PyFRC2G.git@v2.4.0#subdirectory=engine"
+pip install "pyfrc2g @ git+https://github.com/olivierb46/PyFRC2G.git@v2.5.0#subdirectory=engine"
 ```
 
 ### Option 2: Direct Usage
@@ -518,6 +518,7 @@ The script generates files in `results/<GATEWAY_NAME>/` (or `--output-dir`):
 - `<GATEWAY_NAME>_CHANGES.csv` - Changes since the previous run (from the second run on)
 - `<GATEWAY_NAME>_MATRIX.csv` - Zone matrix (pfSense, OPNsense, FortiGate)
 - `<GATEWAY_NAME>_HITS.csv` - Rule usage (when hit counters are available)
+- `<GATEWAY_NAME>_OBJECTS.csv` - Aliases / objects with their status (used, used (nested), unused, empty), the number of rules that name them and the object they duplicate (when the firewall has aliases)
 - `<GATEWAY_NAME>_NAT.csv` - NAT rules (when present)
 
 #### Per-Interface Files:
@@ -938,6 +939,11 @@ If you were using an older version:
 4. **Usage**: Run `pyfrc2g` or `pyfrc2g --api` for API; `pyfrc2g --backup config.xml` for XML backup.
 
 ## 🆕 What's New (recent)
+
+### 2.5.0
+
+- **Accepting many findings at once**: an exception can be a **baseline** (`findings: ["CHECK|rule", ...]`: the findings of a given day) or a **pattern** (`pattern: {check, interface, contains, severity}`: every finding matching the conditions; never a CRITICAL one) instead of a single `check` ([`examples/exceptions.example.yml`](examples/exceptions.example.yml))
+- **Objects**: `<FIREWALL>_OBJECTS.csv` lists the aliases / objects no rule uses (directly or through another alias), the empty ones and the duplicates
 
 ### 2.4.0
 

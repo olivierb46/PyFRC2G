@@ -1,0 +1,13 @@
+# Policies about the quality of the rule base.
+pack: Good practice
+description: Documentation and clear-text protocols
+policies:
+  - id: pass-needs-description
+    description: Every pass rule must be documented
+    severity: LOW
+    match: {action: pass}
+    require: {comment: ".+"}
+  - id: no-cleartext-management
+    description: Clear-text protocols (FTP 21, Telnet 23, TFTP 69, POP3 110, IMAP 143) should not be allowed
+    severity: MEDIUM
+    match: {action: pass, port: [21, 23, 69, 110, 143]}

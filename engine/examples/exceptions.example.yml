@@ -11,3 +11,12 @@ exceptions:
     proposed_by: alice        # optional: who asked for the acceptance (shown in the reports)
     accepted_by: bob          # optional: who approved it
     accepted_on: 2026-06-01   # optional (YYYY-MM-DD): when
+
+  # Accept many findings at once (instead of "check"). A baseline: the findings of a given day.
+  - findings: ["ANY_ANY|ipt-10f446311933", "NO_DESCRIPTION|ipt-2a7d0c91"]   # "CHECK|rule" (RULE ID, else rule text)
+    gateway: fw-paris
+    reason: Inherited rule base, cleaned up during 2027
+    expires: 2027-06-30
+  # A pattern: every finding matching ALL the conditions (never a CRITICAL one). Needs at least one condition.
+  - pattern: {check: NO_DESCRIPTION, interface: "GUEST*", contains: legacy, severity: LOW}
+    reason: The guest rules are documented in the ticket system

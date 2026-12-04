@@ -72,6 +72,16 @@ CREATE TABLE IF NOT EXISTS compliance_attestations (
 CREATE TABLE IF NOT EXISTS compliance_history (
     day TEXT NOT NULL, framework TEXT NOT NULL, site TEXT NOT NULL DEFAULT '', score INTEGER, assessed INTEGER,
     firewalls INTEGER, PRIMARY KEY (day, framework, site));
+-- What a rule has been through: when each rule appeared, changed or went away (kept after the analyses are pruned).
+CREATE TABLE IF NOT EXISTS rule_history (
+    gateway TEXT NOT NULL, rule_key TEXT NOT NULL, first_seen TEXT, last_seen TEXT, last_changed TEXT,
+    content_hash TEXT, content TEXT, changes INTEGER NOT NULL DEFAULT 0, removed TEXT, PRIMARY KEY (gateway, rule_key));
+CREATE TABLE IF NOT EXISTS rule_events (
+    id INTEGER PRIMARY KEY, gateway TEXT NOT NULL, rule_key TEXT NOT NULL, time TEXT, event TEXT NOT NULL,
+    analysis_id INTEGER, detail TEXT);
+CREATE INDEX IF NOT EXISTS rule_events_rule ON rule_events(gateway, rule_key, id);
+-- The last event of the in-app inbox each user has seen.
+CREATE TABLE IF NOT EXISTS inbox_read (user_id INTEGER PRIMARY KEY, last_id INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS exception_history_exception ON exception_history(exception_id, id);
 CREATE TABLE IF NOT EXISTS user_sessions (
     token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created TEXT, last_seen TEXT, address TEXT, agent TEXT);
@@ -111,6 +121,8 @@ MIGRATIONS = (("gateways", "ciso_evidence_id", "TEXT"), ("gateways", "ciso_folde
               ("exceptions", "approver", "TEXT"), ("exceptions", "decided", "TEXT"),
               # Accepted risk renewing an earlier one (id of the previous exception).
               ("exceptions", "renews", "INTEGER"),
+              # A baseline (JSON list of "CHECK|rule" texts) or a pattern (JSON object) instead of one finding.
+              ("exceptions", "keys", "TEXT"), ("exceptions", "pattern", "TEXT"),
               # Temporary rule: date after which the rule must be removed (YYYY-MM-DD).
               ("rule_notes", "expires", "TEXT"),
               # 1 = account disabled: it can no longer sign in, nor use a token or a session.
@@ -165,6 +177,8 @@ DEFAULT_SETTINGS = {
     # Compliance frameworks (see compliance.py): the ones created or imported, the scope of each (name -> scope),
     # and the names switched off.
     "frameworks": [], "framework_scope": {}, "framework_disabled": [],
+    # Name and logo of the organisation, shown on the PDF reports (see branding.py).
+    "org_name": "", "org_logo": "", "org_logo_type": "png",
     # Rules not reviewed for this many months are "overdue" in the rule review page (0 = no review).
     "review_months": 12,
     # Maintenance windows (see windows.py) applying to the firewalls without their own; empty = no control.
@@ -297,6 +311,36 @@ class Database:
     def events(self, limit=300):
         with self._conn() as c:
             return [dict(r) for r in c.execute("SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,))]
+
+    # ------------------------------------------------------------------ in-app inbox
+
+    def inbox_last(self, user_id):
+        """The last event this user has seen in the inbox (the current one the first time: nothing is unread)."""
+        with self._conn() as c:
+            row = c.execute("SELECT last_id FROM inbox_read WHERE user_id=?", (user_id,)).fetchone()
+            if row is None:
+                last = c.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
+                c.execute("INSERT INTO inbox_read (user_id, last_id) VALUES (?, ?)", (user_id, last))
+                return last
+            return row[0]
+
+    def inbox_mark(self, user_id):
+        with self._conn() as c:
+            last = c.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
+            c.execute("INSERT INTO inbox_read (user_id, last_id) VALUES (?, ?) "
+                      "ON CONFLICT(user_id) DO UPDATE SET last_id=excluded.last_id", (user_id, last))
+
+    def inbox_count(self, actions, after):
+        marks = ",".join("?" * len(actions))
+        with self._conn() as c:
+            return c.execute(f"SELECT COUNT(*) FROM events WHERE id > ? AND action IN ({marks})",
+                             (after, *actions)).fetchone()[0]
+
+    def inbox_events(self, actions, limit=100):
+        marks = ",".join("?" * len(actions))
+        with self._conn() as c:
+            return [dict(r) for r in c.execute(
+                f"SELECT * FROM events WHERE action IN ({marks}) ORDER BY id DESC LIMIT ?", (*actions, limit))]
 
     # ------------------------------------------------------------------ users
 
@@ -683,6 +727,45 @@ class Database:
                                                             "assessed": row["assessed"]})
         return {name: points[-limit:] for name, points in result.items()}
 
+    # ------------------------------------------------------------------ history of the rules
+
+    def rule_history(self, gateway):
+        """{rule key: history row} of a firewall (content decoded)."""
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM rule_history WHERE gateway=?", (gateway,)).fetchall()
+        result = {}
+        for row in rows:
+            item = dict(row)
+            item["content"] = json.loads(item["content"]) if item.get("content") else {}
+            result[item["rule_key"]] = item
+        return result
+
+    def save_rule_history(self, gateway, rows, events):
+        """Write the history rows ([dict]) and the events ([(key, time, event, analysis id, detail)])."""
+        with self._conn() as c:
+            for r in rows:
+                c.execute("INSERT INTO rule_history (gateway, rule_key, first_seen, last_seen, last_changed, "
+                          "content_hash, content, changes, removed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                          "ON CONFLICT(gateway, rule_key) DO UPDATE SET last_seen=excluded.last_seen, "
+                          "last_changed=excluded.last_changed, content_hash=excluded.content_hash, "
+                          "content=excluded.content, changes=excluded.changes, removed=excluded.removed",
+                          (gateway, r["rule_key"], r["first_seen"], r["last_seen"], r["last_changed"],
+                           r["content_hash"], json.dumps(r["content"]), r["changes"], r["removed"]))
+            c.executemany("INSERT INTO rule_events (gateway, rule_key, time, event, analysis_id, detail) "
+                          "VALUES (?, ?, ?, ?, ?, ?)", [(gateway, *e) for e in events])
+
+    def rule_events(self, gateway, rule_key, limit=50):
+        """The events of a rule, newest first."""
+        with self._conn() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT time, event, analysis_id, detail FROM rule_events WHERE gateway=? AND rule_key=? "
+                "ORDER BY id DESC LIMIT ?", (gateway, rule_key, limit))]
+
+    def delete_rule_history(self, gateway):
+        with self._conn() as c:
+            c.execute("DELETE FROM rule_history WHERE gateway=?", (gateway,))
+            c.execute("DELETE FROM rule_events WHERE gateway=?", (gateway,))
+
     # ------------------------------------------------------------------ rule changes to validate
 
     def _change_review(self, row):
@@ -952,6 +1035,8 @@ class Database:
             row = c.execute("SELECT name FROM gateways WHERE id=?", (gateway_id,)).fetchone()
             if row:  # Rule texts of the firewall go with it.
                 c.execute("DELETE FROM change_reviews WHERE gateway=?", (row["name"],))
+                c.execute("DELETE FROM rule_history WHERE gateway=?", (row["name"],))
+                c.execute("DELETE FROM rule_events WHERE gateway=?", (row["name"],))
             c.execute("DELETE FROM gateways WHERE id=?", (gateway_id,))
 
     # ------------------------------------------------------------------ analyses / artifacts
@@ -1055,6 +1140,8 @@ class Database:
                 rows = [dict(r) for r in c.execute("SELECT * FROM exceptions ORDER BY id DESC")]
         for row in rows:
             row["reason"] = self.cipher.decrypt_json(row.pop("reason_enc"), "") if row.get("reason_enc") else ""
+            row["keys"] = json.loads(row["keys"]) if row.get("keys") else None
+            row["pattern"] = json.loads(row["pattern"]) if row.get("pattern") else None
         return rows
 
     def _exception_trail(self, c, action, username, exception, detail=""):
@@ -1065,15 +1152,21 @@ class Database:
                    exception.get("rule_key"), exception.get("owner"), exception.get("expires"),
                    exception.get("reason_enc"), detail))
 
-    def add_exception(self, gateway, check, rule_key, reason, owner, expires, username, approver=None, renews=None):
-        """Accepted risk. With an approver it is approved at once, otherwise it waits for a decision."""
+    def add_exception(self, gateway, check, rule_key, reason, owner, expires, username, approver=None, renews=None,
+                      keys=None, pattern=None):
+        """
+        Accepted risk. With an approver it is approved at once, otherwise it waits for a decision. `keys` (a list of
+        "CHECK|rule" texts) makes it a baseline, `pattern` (a dict) a suppression pattern.
+        """
         with self._conn() as c:
             cur = c.execute("INSERT INTO exceptions (gateway, check_name, rule_key, reason_enc, owner, expires, "
-                            "created, username, status, approver, decided, renews) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            "created, username, status, approver, decided, renews, keys, pattern) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             (gateway or None, check, rule_key or None, self.cipher.encrypt_json(reason),
                              owner, expires or None, now(), username, "approved" if approver else "pending",
-                             approver, now() if approver else None, renews))
+                             approver, now() if approver else None, renews,
+                             json.dumps(keys) if keys is not None else None,
+                             json.dumps(pattern) if pattern else None))
             row = dict(c.execute("SELECT * FROM exceptions WHERE id=?", (cur.lastrowid,)).fetchone())
             what = "renewed" if renews else ("accepted" if approver else "proposed")
             self._exception_trail(c, what, username, row,

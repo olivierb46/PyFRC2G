@@ -386,6 +386,7 @@ def _build_analysis(config, gateway_dir, host, source_label, run_id):
         "changes": _read_csv(os.path.join(gateway_dir, f"{host}_CHANGES.csv")),
         "nat": _read_csv(os.path.join(gateway_dir, f"{host}_NAT.csv")) or [],
         "hits": _read_csv(os.path.join(gateway_dir, f"{host}_HITS.csv")) or [],
+        "objects": _read_csv(os.path.join(gateway_dir, f"{host}_OBJECTS.csv")) or [],  # Aliases: used, unused, dups.
         "matrix": _matrix_from_rows(_read_csv(os.path.join(gateway_dir, f"{host}_MATRIX.csv"))),
         "interfaces": [dict(name=k, **v) for k, v in interface_stats(rows).items()],
         "risk": {"score": score, "level": level(score) if score is not None else "",
@@ -453,6 +454,9 @@ def _analyse_one(state, run_id, work, loaded, kind, source_label, firewall_id=No
         from pyfrc2g_web import changereview
 
         new_changes = changereview.record(db, host, analysis_id, data)  # Rule changes wait for a validation.
+        from pyfrc2g_web import rulehistory
+
+        rulehistory.update(db, host, analysis_id, data, data.get("generated") or now())  # When rules come and go.
         notifier = getattr(db, "notifier", None)
         if new_changes or (previous is not None and notifier is not None):
             from pyfrc2g_web import access, notify

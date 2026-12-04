@@ -246,7 +246,19 @@ def settings():
             "automatic_rules": form.get("automatic_rules") == "1",
             "change_windows": form.get("change_windows", "").strip()[:1000],
             "zone_levels": fwopts.zone_levels_text(form),
+            "org_name": form.get("org_name", "").strip()[:60],
         }
+        upload = request.files.get("org_logo")
+        if form.get("remove_logo") == "1":
+            new.update(org_logo="", org_logo_type="png")
+        elif upload and upload.filename:
+            from pyfrc2g_web import branding
+
+            try:
+                content, kind = branding.check_logo(upload.read(branding.MAX_LOGO_BYTES + 1))
+                new.update(org_logo=branding.encode(content), org_logo_type=kind)
+            except branding.BrandingError as e:
+                errors.append(str(e))
         try:
             parse_lines(new["zone_levels"])
         except ZoneError as e:
@@ -648,7 +660,7 @@ def _add_schedule(notifier, form):
     if notifier.cfg["smtp"] is None:
         raise notify.NotifyError("No mail server configured (PYFRC2G_SMTP_HOST).")
     fmt = form.get("format", "")
-    if fmt not in ("pdf", "xlsx", "digest"):
+    if fmt not in ("pdf", "xlsx", "digest", "executive", "compliance"):
         raise notify.NotifyError("Choose a format.")
     cron = notify.check_cron(form.get("cron"))
     site, tag = notify.clean(form.get("site"), 64), notify.clean(form.get("tag"), 64)
@@ -835,6 +847,7 @@ def _send_and_delete(path):
             os.unlink(path)
 
     db().add_event(g.user["username"], "backup downloaded", f"{os.path.getsize(path)} bytes")
+    db().set_meta("onboarding:backup", "1")
     response = Response(stream(), mimetype="application/octet-stream")
     response.headers["Content-Disposition"] = f'attachment; filename="pyfrc2g-{datetime.now():%Y%m%d-%H%M}.bak"'
     response.headers["Content-Length"] = str(os.path.getsize(path))
@@ -907,14 +920,58 @@ def policies():
     return render_template("admin/policies.html", items=items, sites=sites, tags=tags)
 
 
+@bp.route("/policy-library", methods=["GET", "POST"])
+@admin_required
+def policy_library():
+    """Ready-made compliance policies: tick some, choose where they go (global, a site or a tag), adapt them after."""
+    from pyfrc2g_web import policylib
+
+    settings = db().settings()
+    scoped = list(settings.get("scoped_policies") or [])
+    packs = policylib.packs()
+    catalogue = {p["id"]: p for pack in packs for p in pack["policies"]}
+    target = request.values.get("target", "global")
+    if request.method == "POST":
+        chosen = [catalogue[i] for i in request.form.getlist("policy") if i in catalogue]
+        kind, _, name = target.partition(":")
+        if not chosen:
+            flash("Tick at least one policy.", "error")
+        elif target != "global" and not (kind in ("site", "tag") and _SCOPE_NAME.match(name)):
+            flash("Choose where to add them: the global policy, a site or a tag.", "error")
+        else:
+            try:
+                if target == "global":
+                    db().save_settings({"policy": policylib.merge(settings.get("policy") or "", chosen)})
+                else:
+                    index = next((i for i, s in enumerate(scoped) if s["kind"] == kind and s["name"] == name), None)
+                    text = policylib.merge(scoped[index]["policy"] if index is not None else "", chosen)
+                    if index is None:
+                        scoped.append({"kind": kind, "name": name, "policy": text})
+                    else:
+                        scoped[index] = dict(scoped[index], policy=text)
+                    db().save_settings({"scoped_policies": scoped})
+            except ValueError as e:
+                flash(f"Policy: {e}", "error")
+            else:
+                where = "the global policy" if target == "global" else f"the policy of {kind} {name}"
+                db().add_event(g.user["username"], "policies added", f"{len(chosen)} from the library to {where}")
+                flash(f"{len(chosen)} policy(ies) added to {where}: they apply from the next analysis. "
+                      "Adapt the interface names if yours differ.", "ok")
+                return redirect(url_for("admin.policy_library", target=target))
+    kind, _, name = target.partition(":")
+    text = settings.get("policy") or "" if target == "global" else next(
+        (s["policy"] for s in scoped if s["kind"] == kind and s["name"] == name), "")
+    sites, tags = _scope_choices()
+    return render_template("admin/policy_library.html", packs=packs, target=target, present=policylib.present(text),
+                           sites=sites, tags=tags)
+
+
 # ---------------------------------------------------------------------------
 # Accepted risks
 # ---------------------------------------------------------------------------
 
-@bp.route("/exceptions")
-@audit_required
-def exceptions():
-    """List accepted risks with their approval status and upcoming expirations."""
+def _exceptions_page(pattern_form=None, preview=None):
+    """The accepted risks page; `pattern_form` / `preview` re-show the suppression pattern being written."""
     from datetime import date
 
     from pyfrc2g_web import exceptions as accepted
@@ -926,7 +983,71 @@ def exceptions():
     for e in items:
         e["renewable"] = accepted.renewable(e, items)
     return render_template("admin/exceptions.html", items=items, today=date.today().isoformat(), soon=soon,
-                           days=days, four_eyes=current_app.config.get("RISK_FOUR_EYES"), unused=unused)
+                           days=days, four_eyes=current_app.config.get("RISK_FOUR_EYES"), unused=unused,
+                           pattern_form=pattern_form or {}, preview=preview,
+                           firewall_names=sorted(gw["name"] for gw in db().gateways()),
+                           describe=accepted.describe)
+
+
+@bp.route("/exceptions")
+@audit_required
+def exceptions():
+    """List accepted risks with their approval status and upcoming expirations."""
+    return _exceptions_page()
+
+
+@bp.route("/exceptions/pattern", methods=["POST"])
+@permission_required("propose_risk")
+def exception_pattern():
+    """
+    Write a suppression pattern (accept every finding that matches some conditions): preview what it would accept,
+    then save it. CRITICAL findings are never accepted by a pattern. Same approval rules as any accepted risk.
+    """
+    import re
+    from datetime import date
+
+    from pyfrc2g.analysis.exceptions import ExceptionsError, validate_pattern
+
+    from pyfrc2g_web import exceptions as accepted
+
+    if access.is_restricted():
+        abort(403)  # A pattern may reach firewalls outside a scope.
+    form = {k: request.form.get(k, "").strip() for k in ("check", "interface", "contains", "severity", "firewall",
+                                                           "reason", "owner", "expires")}
+    try:
+        pattern = validate_pattern({k: form[k] for k in ("check", "interface", "contains", "severity")})
+    except ExceptionsError as e:
+        flash(f"Suppression pattern: {e}.", "error")
+        return _exceptions_page(form)
+    gateway = form["firewall"] if form["firewall"] in {gw["name"] for gw in db().gateways()} else None
+    found = accepted.preview_pattern(db(), pattern, gateway)
+    if request.form.get("action") != "save":
+        return _exceptions_page(form, {"pattern": pattern, **found})
+    if not form["reason"] or len(form["reason"]) > 500:
+        flash("Give the justification (500 characters max).", "error")
+    elif form["expires"] and (not re.match(r"^\d{4}-\d{2}-\d{2}$", form["expires"])
+                              or form["expires"] <= date.today().isoformat()):
+        flash("Expiry: a future date (YYYY-MM-DD), or empty.", "error")
+    elif not found["total"]:
+        flash("This pattern matches no finding at the moment: nothing to accept.", "error")
+    else:
+        approve_now = security.can("approve_risk") and not current_app.config.get("RISK_FOUR_EYES")
+        db().add_exception(gateway, "PATTERN", "", form["reason"], form["owner"][:64], form["expires"],
+                           g.user["username"], approver=g.user["username"] if approve_now else None,
+                           pattern=pattern)
+        db().add_event(g.user["username"], "suppression rule accepted" if approve_now else "suppression rule proposed",
+                       f"{accepted.describe(pattern)} on {gateway or 'all firewalls'}")
+        if approve_now:
+            names = None if not gateway else {gateway}
+            accepted.refresh(db(), names)
+            run_id = accepted.regenerate(current_app, db(), names, g.user["id"])
+            flash(f"Suppression rule saved: {found['total']} finding(s) accepted."
+                  + (" The reports are being regenerated." if run_id else ""), "ok")
+            if run_id:
+                return redirect(url_for("main.run", run_id=run_id))
+        else:
+            flash("Suppression rule proposed: it counts once an administrator approves it.", "ok")
+    return redirect(url_for("admin.exceptions"))
 
 
 @bp.route("/exceptions/history")
@@ -981,7 +1102,7 @@ def renew_exception(exception_id):
         approve_now = security.can("approve_risk") and not current_app.config.get("RISK_FOUR_EYES")
         db().add_exception(item["gateway"], item["check_name"], item["rule_key"], reason, item["owner"], expires,
                            g.user["username"], approver=g.user["username"] if approve_now else None,
-                           renews=item["id"])
+                           renews=item["id"], keys=item.get("keys"), pattern=item.get("pattern"))
         db().add_event(g.user["username"], "risk renewed" if approve_now else "risk renewal proposed",
                        f"{item['check_name']} on {item['gateway'] or 'all firewalls'} until {expires}")
         if not approve_now:

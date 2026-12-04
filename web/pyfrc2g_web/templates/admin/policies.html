@@ -15,7 +15,7 @@
 {% endmacro %}
 {% block content %}
 <div class="page-head"><div><h1>Policies by site / tag</h1>
-<div class="sub">Added to the global policy (<a href="{{ url_for('admin.settings') }}">Settings</a>) of every firewall whose <b>Site</b> or one of whose <b>Tags</b> matches. A firewall set to “No policy” ignores all of them. Same format as the global policy: <a href="{{ url_for('admin.policy_example') }}" target="_blank" rel="noopener">commented example</a>.</div></div></div>
+<div class="sub"><a href="{{ url_for('admin.policy_library') }}">Policy library</a>: ready-made policies to add in one click. Added to the global policy (<a href="{{ url_for('admin.settings') }}">Settings</a>) of every firewall whose <b>Site</b> or one of whose <b>Tags</b> matches. A firewall set to “No policy” ignores all of them. Same format as the global policy: <a href="{{ url_for('admin.policy_example') }}" target="_blank" rel="noopener">commented example</a>.</div></div></div>
 <datalist id="scope-names">{% for s in sites %}<option value="{{ s }}">{% endfor %}{% for t in tags %}<option value="{{ t }}">{% endfor %}</datalist>
 {% for item in items %}
 <details class="card section"><summary><b>{{ item.kind|capitalize }} “{{ item.name }}”</b></summary>{{ form(item, loop.index0) }}</details>

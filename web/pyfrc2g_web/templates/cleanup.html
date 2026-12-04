@@ -4,8 +4,9 @@
 {% block content %}
 <div class="page-head"><div><h1>Cleanup plan · <a class="plain" href="{{ url_for('main.gateway', name=gw.name) }}">{{ gw.name }}</a></h1>
 <div class="sub">Rules that can usually be removed or tidied, and the risk score without them.</div></div>
-<div class="actions">{% if result and (result["items"] or result.temporary or result.tighten["items"]) %}<a class="btn secondary" href="{{ url_for('main.cleanup_csv', name=gw.name) }}">Download CSV</a>{% endif %}</div></div>
-{% set extra = result and (result.temporary or result.tighten["items"]) %}
+<div class="actions">{% if result and (result["items"] or result.temporary or result.tighten["items"] or (result.objects.unused or result.objects.empty or result.objects.duplicates)) %}<a class="btn secondary" href="{{ url_for('main.cleanup_csv', name=gw.name) }}">Download CSV</a>{% endif %}</div></div>
+{% set tidy = result.objects if result else None %}
+{% set extra = result and (result.temporary or result.tighten["items"] or (tidy and (tidy.unused or tidy.empty or tidy.duplicates))) %}
 {% if not result %}<div class="card empty">No analysis stored for this firewall yet.</div>
 {% elif not result["items"] and not extra %}<div class="card empty">Nothing to clean up: no unused, shadowed, redundant or disabled rule, no expired temporary rule{% if result.tighten.available %}, no broad rule to tighten{% endif %}.</div>
 {% else %}
@@ -30,5 +31,12 @@
 {% elif not result.tighten.available %}
 <p class="help section">Broad rules with little traffic are listed when the analysis has rule hit counters (API firewalls with counters, iptables / nftables with <code>-c</code>).</p>
 {% endif %}
+{% if tidy and tidy.available and (tidy.unused or tidy.empty or tidy.duplicates) %}
+<div class="section"><h2>Objects to tidy <span class="muted small">({{ tidy.unused|length }} unused · {{ tidy.empty|length }} empty · {{ tidy.duplicates|length }} duplicate)</span></h2>
+<p class="help">Aliases, hosts, networks and ports defined on the firewall. <b>Unused</b>: no rule names them (directly or through another alias). <b>Duplicate</b>: the same content as another object.</p>
+{% if tidy.unused %}<h3>Unused</h3>{% call(field, value) data_table("objects-unused", ["NAME", "TYPE", "CONTENT", "DESCRIPTION"], tidy.unused) %}{{ value }}{% endcall %}{% endif %}
+{% if tidy.duplicates %}<h3>Duplicates</h3>{% call(field, value) data_table("objects-duplicates", ["NAME", "DUPLICATE OF", "TYPE", "CONTENT"], tidy.duplicates) %}{{ value }}{% endcall %}{% endif %}
+{% if tidy.empty %}<h3>Empty</h3>{% call(field, value) data_table("objects-empty", ["NAME", "TYPE", "DESCRIPTION"], tidy.empty) %}{{ value }}{% endcall %}{% endif %}</div>
+{% elif tidy and not tidy.available %}<p class="help section">Unused and duplicate objects are listed from the next analysis of this firewall (the engine 2.5 reads them).</p>{% endif %}
 {% endif %}
 {% endblock %}

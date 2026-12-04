@@ -401,7 +401,7 @@ STATUS_TEXT = {"met": "Met", "not_met": "Not met", "no_analysis": "No analysis",
                "expired": "Attestation expired", "missing": "To attest"}
 
 
-def to_pdf(result, history, scope_label):
+def to_pdf(result, history, scope_label, branding=None):
     """A PDF of one framework: summary, controls, evidence (findings, accepted risks, attestations), history."""
     from datetime import datetime
     from xml.sax.saxutils import escape
@@ -427,9 +427,12 @@ def to_pdf(result, history, scope_label):
         return t
 
     cov = result["coverage"]
-    story = [Paragraph(escape(f"Compliance report: {result['name']}"), styles["Title"]),
-             Paragraph(escape(f"Generated {datetime.now():%Y-%m-%d %H:%M} by PyFRC2G · scope of the framework: "
-                              f"{result['scope_text']} · view: {scope_label}"), styles["Normal"]), Spacer(1, 3 * mm)]
+    from pyfrc2g_web import branding as brand
+
+    story = brand.flowables(branding, styles, mm)
+    story += [Paragraph(escape(f"Compliance report: {result['name']}"), styles["Title"]),
+              Paragraph(escape(f"Generated {datetime.now():%Y-%m-%d %H:%M} by PyFRC2G · scope of the framework: "
+                               f"{result['scope_text']} · view: {scope_label}"), styles["Normal"]), Spacer(1, 3 * mm)]
     if result["description"]:
         story += [Paragraph(escape(result["description"]), styles["Normal"]), Spacer(1, 3 * mm)]
     story.append(table(["Automatic controls met", "Firewalls analysed", "Coverage", "Manual controls"], [[

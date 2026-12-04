@@ -176,6 +176,14 @@ It can be defined at three levels, which add up:
 
 Commented example: `engine/examples/policy.example.yml`.
 
+**Policy library.** *Administration > Policies > Policy library* holds ready-made policies in packs (Internet
+exposure: no RDP, Telnet, SMB or database ports from the Internet, no SSH or VNC without a VPN; Segmentation: guests,
+DMZ and IoT must not reach the LAN; Good practice: every pass rule documented, no clear-text protocols). Tick the
+ones you want, choose where they go (the global policy, a site or a tag) and they are merged into that policy (a
+policy with the same id is replaced). The interface names (`wan`, `GUEST`, `DMZ`...) are examples: adapt them to
+yours afterwards. They apply from the next analysis. A pack is a YAML file in the `policies/` folder of the
+application: add yours there.
+
 ## 7. Accepted risks (exceptions)
 
 A finding can be **accepted**: the risk is known and justified (legacy VPN, end-of-life
@@ -213,6 +221,25 @@ On the command line: `pyfrc2g --backup config.xml --exceptions exceptions.yml`
   Accepted risks page shows the days left.
 
 The engine only receives the **approved** exceptions.
+
+**Accepting many findings at once.** Two more kinds of accepted risk, with the same justification, owner, expiry and
+approval as any other:
+
+- **Baseline**: on the *Audit* tab of a firewall, *Accept the current state as a baseline* accepts **every active
+  finding of that analysis at once**, as **one** accepted risk with a justification and a **mandatory end date** (a
+  debt to pay down, not a permanent exception). Findings that appear later are not part of it, so they alert and
+  count: the score and the alerts follow what is *new*. CRITICAL findings are left out unless you tick the box.
+  It shows as one line (`BASELINE`, with the number of findings) in *Accepted risks*, can be renewed or removed
+  like the others, and is flagged *unused* once every finding of it is fixed.
+- **Suppression rule** (a pattern): in *Accepted risks*, *New suppression rule* accepts **every finding that matches
+  conditions**: a check (a name or a glob such as `NO_*`), an interface (a glob such as `GUEST*`), a text that the
+  rule or the detail contains, a severity. All the conditions you give must hold, on one firewall or on all. *Preview*
+  shows what it would accept today, before saving. **A pattern never accepts a CRITICAL finding**: those are accepted
+  one by one.
+
+In an exceptions file for the command line: `findings: ["ANY_ANY|rule-1", ...]` (baseline) or
+`pattern: {check: ..., interface: ..., contains: ..., severity: ...}` instead of `check:` (see
+`engine/examples/exceptions.example.yml`).
 
 **Keeping the list clean and traceable.**
 
@@ -310,7 +337,8 @@ The **metadata** of every report gives the integrity proof: the SHA-256 fingerpr
 
 | Page | What it is for |
 |------|----------------|
-| **Dashboard** | A **Needs attention** list first (rule changes to validate, accepted risks to approve or about to expire, overdue fixes, temporary rules past their end date, manual compliance controls to attest, a failed analysis, API firewalls not analysed for too long), each with a button to the page that deals with it; then one firewall = one card (score, trend, rules, findings). Filters by environment, site and tag; a table of the figures per environment (production, pre-production, staging, laboratory) tells production from laboratory. Excel and PDF export of all the firewalls shown. |
+| **Dashboard** | For an administrator, a **Getting started** list while the installation is not complete (firewall added, trust zones set, frameworks chosen, alerts or reports set up, analyses planned, colleagues invited, backup downloaded), each step detected from the data and dismissible; then a **Needs attention** list (rule changes to validate, accepted risks to approve or about to expire, overdue fixes, temporary rules past their end date, manual compliance controls to attest, a failed analysis, API firewalls not analysed for too long), each with a button to the page that deals with it; then one firewall = one card (score, trend, rules, findings). Filters by environment, site and tag; a table of the figures per environment (production, pre-production, staging, laboratory) tells production from laboratory. Excel and PDF export of all the firewalls shown. |
+| **Inbox** | The events that wait for you (changes to validate, accepted risks, expiries, failed reports), unread first. |
 | **Search** | The box at the top of the menu (key `/`): finds the **pages** of the application you may open (type `users`, `compare`, `backup`...), and every word must appear in a rule, NAT rule, finding, accepted finding, alias or object, accepted risk or remediation item of the latest analyses, or in a firewall name, site, tag or owner. Only the firewalls you may see are searched. |
 | **Firewall page** | Overview, rules, audit (and acceptance of a finding), changes, NAT, matrix, usage, graphs, reports, history. |
 | **Configuration files** | Upload a file (with name, site and CISO ids if you want); every firewall coming from a file has its own **Settings** page. |
@@ -344,6 +372,10 @@ matches any item). With single sign-on, a **group → scope** table does it auto
 `team-paris = site:Paris`, evaluated at each sign-in. As soon as the table has rules, an SSO user in
 none of the listed groups sees **no firewall** (deny by default).
 
+The firewall scope of a user (and of an alert channel) is chosen in a multi-select: type to search the sites, tags and
+firewalls that exist (`site: Paris`, `tag: prod`, `fw: fw-edge1`), pick them, remove one with its cross. A bare name that
+matches one suggestion is completed.
+
 A scoped user only sees their firewalls on the dashboard, exports, comparison, analyses and trends. For
 the others the application answers *not found*, as if they did not exist. A scoped operator cannot
 upload files (that could create a firewall outside the scope) nor accept a risk on all firewalls.
@@ -365,6 +397,11 @@ either (visible to admins and auditors).
 
 ### Rule review, cleanup, flow search, compliance
 
+- **Rule history and detail**: the *Rules* tab adds **First seen** and **Last changed** (kept after the old
+  analyses are pruned: the history of each rule is written after every analysis, and rebuilt once from the stored
+  analyses the first time). Clicking a rule opens a **panel** (or a page, with a modified click) with everything
+  about it: its fields, owner, ticket and review, findings and accepted risks, traffic, change reviews, fixes in
+  progress and the **timeline** (added, modified with what changed, removed, back).
 - **Rule review**: a rule can have an owner, a ticket and a comment, and a review date; one not reviewed for the
   review period (12 months by default) is overdue. The notes follow the rule from one analysis to the next.
   A rule can also be **temporary**, with an end date: once it has passed the rule is flagged in the review, listed
@@ -376,6 +413,9 @@ either (visible to admins and auditors).
   side and every port, with the traffic counters of the firewall (when the analysis has them). Little traffic: find
   who uses the rule, replace it by explicit rules or remove it. A lot of traffic: log it for a while, then replace
   it by the flows seen. Counters give volumes, not addresses: the explicit rules come from the firewall logs.
+  Last, the **objects to tidy**: aliases, hosts, networks and ports that **no rule uses** (directly or through
+  another alias), that are **empty**, or that **duplicate** another object (same type and content). The engine
+  reads which objects the rules name; the lists come from the next analysis of a firewall.
 - **Change review**: every rule added, modified or removed since the previous analysis waits on the *Change
   review* page until an operator or an administrator **validates** it (with the change ticket and a comment) or
   **rejects** it (an unauthorised change to revert). The first analysis of a firewall is the starting point:
@@ -423,6 +463,11 @@ can see. Administrators manage them in *Compliance > Manage the frameworks*:
 
 ### Notifications and scheduled reports
 
+**Inbox.** The bell of the menu (*Inbox*) lists what waits for a person: rule changes to validate, accepted risks
+proposed or about to expire, temporary rules past their end date, rules to review, overdue fixes, failed reports. What
+you have not seen is highlighted and counted; *Mark all as read* clears it. A new user starts with nothing unread.
+It is not offered to a user limited to some firewalls (the events name firewalls): the dashboard list is theirs.
+
 Administration > Notifications. After each analysis the application compares the result with the
 **previous analysis of the same firewall** and can alert on:
 
@@ -446,8 +491,10 @@ Teams. Each channel picks its events, may be limited to some firewalls (site, ta
 **Weekly summary**: a schedule can send a text summary instead of a file (score changes, stale firewalls, accepted
 risks about to expire, rules to review).
 
-**Scheduled reports** e-mail the dashboard export (PDF or Excel, optionally for one site or tag) to a list of
-recipients. The schedule is a **cron expression** in server time: `minute hour day-of-month month day-of-week`,
+**Scheduled reports** e-mail the dashboard export (PDF or Excel), the **executive report** (PDF) or the **compliance
+reports** (one PDF per framework switched on, with the evidence), optionally for one site or tag, to a list of
+recipients. The PDF reports carry the **name and logo of your organisation** (*Administration > Settings >
+Organisation*: a PNG or a JPEG of at most 200 KB and 1200 x 600 pixels). The schedule is a **cron expression** in server time: `minute hour day-of-month month day-of-week`,
 for example `0 7 * * 1` (every Monday at 07:00), `0 7 * * 1-5` (weekdays), `0 8 1 * *` (the 1st of each month).
 Lists, ranges, steps (`*/2`), names (`mon`, `jan`) and `@daily`, `@weekly`, `@monthly` are accepted; a report is
 sent at most once an hour. The page shows the next run of each schedule.

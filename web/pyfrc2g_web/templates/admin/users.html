@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf, badge %}
+{% from "macros.html" import csrf, badge, scope_datalist %}
 {% block title %}Users{% endblock %}
 {% block content %}
+{{ scope_datalist() }}
 <div class="page-head"><div><h1>Users</h1>
 <div class="sub">{% for r in roles %}<b>{{ r }}</b>: {{ role_help[r] }}{{ " · " if not loop.last }}{% endfor %}</div></div></div>
 {% if inactive_days and idle %}<div class="card">
@@ -16,7 +17,7 @@
 <td>{% if u.totp_enabled %}<span class="badge ok" title="Two-factor authentication on">On</span>{% else %}<span class="muted" title="Two-factor authentication off">Off</span>{% endif %}</td>
 <td>{% if u.role == 'admin' %}<span class="muted">all</span>{% else %}
   <form class="inline-row" method="post" action="{{ url_for('admin.update_user', user_id=u.id) }}">{{ csrf() }}<input type="hidden" name="action" value="scope">
-  <input type="text" class="w-wide" name="scope" value="{{ u.scope_view }}" placeholder="all  (or  site: Paris; tag: prod; fw: fw1)" aria-label="Firewall scope of {{ u.username }}" maxlength="500"> <button class="btn small secondary">Set</button></form>{% endif %}</td>
+  <input type="text" class="w-wide" name="scope" value="{{ u.scope_view }}" list="scope-options" data-multiselect="prefixed" placeholder="all firewalls: pick a site, a tag or a firewall" aria-label="Firewall scope of {{ u.username }}" maxlength="500"> <button class="btn small secondary">Set</button></form>{% endif %}</td>
 <td class="muted">{{ u.sessions }}</td><td class="muted nowrap">{{ u.last_login or "never" }}{% if u.last_login and u.idle %}<br><span class="small">{{ u.idle }} d ago</span>{% endif %}</td>
 <td><form class="inline-row" method="post" action="{{ url_for('admin.update_user', user_id=u.id) }}">{{ csrf() }}<input type="hidden" name="action" value="role">
   <select name="role" aria-label="Role">{% for r in roles %}<option value="{{ r }}" {{ 'selected' if r == u.role }}>{{ r }}</option>{% endfor %}</select> <button class="btn small secondary">Apply</button></form></td>
@@ -32,7 +33,7 @@
     <div><label for="password">Password</label><input type="password" id="password" name="password" minlength="10" required autocomplete="new-password"><div class="help">At least 10 characters.</div></div>
   </div>
   <label for="scope">Firewalls <span class="muted">(optional, not for administrators)</span></label>
-  <input type="text" id="scope" name="scope" maxlength="500" placeholder="empty = all firewalls;  or  site: Paris, Lyon; tag: prod; fw: fw-edge1">
+  <input type="text" id="scope" name="scope" maxlength="500" list="scope-options" data-multiselect="prefixed" placeholder="empty = all firewalls: pick a site, a tag or a firewall">
   <div class="form-actions"><button class="btn">Create user</button></div>
 </form>
 <form class="card section" method="post" action="{{ url_for('admin.group_scopes') }}">{{ csrf() }}

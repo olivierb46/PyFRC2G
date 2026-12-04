@@ -1,7 +1,7 @@
 """
 Cleanup plan of a firewall: the findings about rules that can usually be removed or tidied (unused, shadowed,
 redundant, disabled...), grouped by category, with the risk score the firewall would get without them. Two more
-lists complete it:
+lists complete it (the objects too: aliases that no rule uses, and duplicates):
 
 - the temporary rules (rule review) whose end date has passed: they must be removed;
 - the broad "pass" rules (a side and the port open to anything) with the traffic counters of the firewall: a rule
@@ -82,6 +82,17 @@ def tighten(data, low=LOW_PACKETS):
     return {"available": True, "items": items}
 
 
+def objects(data):
+    """Aliases / objects to tidy: {"available", "unused": [...], "empty": [...], "duplicates": [...]}."""
+    rows = data.get("objects")
+    if rows is None:
+        return {"available": False, "unused": [], "empty": [], "duplicates": []}
+    return {"available": True,
+            "unused": [r for r in rows if r.get("STATUS") == "unused"],
+            "empty": [r for r in rows if r.get("STATUS") == "empty"],
+            "duplicates": [r for r in rows if r.get("DUPLICATE OF")]}
+
+
 def plan(data, notes=None):
     """
     Return {'items': [...], 'groups': [{check, label, advice, count, gain}], 'score', 'score_after', 'gain',
@@ -104,7 +115,7 @@ def plan(data, notes=None):
                         f"{rule.get('PORT', '')} {rule.get('COMMENT', '')}".strip()}
                for key, end, rule in review.expired_temporary(data, notes or {})]
     return {"items": items, "groups": groups, "score": score, "score_after": after, "gain": score - after,
-            "temporary": expired, "tighten": tighten(data)}
+            "temporary": expired, "tighten": tighten(data), "objects": objects(data)}
 
 
 def to_csv(result):
@@ -119,6 +130,15 @@ def to_csv(result):
         row = {"CATEGORY": "Temporary rule expired", "CHECK": "TEMPORARY_EXPIRED", "SEVERITY": "MEDIUM",
                "ADVICE": "The end date has passed: remove the rule.", "DETAIL": f"ended {item['end']}", **item}
         writer.writerow({k: csvsafe.cell(v) for k, v in row.items()})
+    tidy = result.get("objects") or {}
+    for kind, label, advice in (("unused", "Unused object", "No rule uses it: remove it if it is no longer needed."),
+                                ("empty", "Empty object", "It holds nothing: remove it or fill it."),
+                                ("duplicates", "Duplicate object", "Same content as another object: keep one.")):
+        for item in tidy.get(kind) or []:
+            row = {"CATEGORY": label, "CHECK": f"OBJECT_{kind.upper()}", "SEVERITY": "INFO", "ADVICE": advice,
+                   "RULE": item["NAME"], "DETAIL": f"{item['TYPE']}: {item['CONTENT']}"
+                   + (f" (same as {item['DUPLICATE OF']})" if item.get("DUPLICATE OF") else "")}
+            writer.writerow({k: csvsafe.cell(v) for k, v in row.items()})
     for item in (result.get("tighten") or {}).get("items") or []:
         row = {"CATEGORY": "Broad rule to tighten", "CHECK": "TIGHTEN", "SEVERITY": "INFO",
                "DETAIL": f"{item['PACKETS']} packets, {item['BYTES']} bytes, {item['STATES']} states", **item}

@@ -93,8 +93,14 @@ Commands of the application are run in the container, for example
 | [![Change review](../img/web-change-review.png)](../img/web-change-review.png) | [![Executive report](../img/web-executive.png)](../img/web-executive.png) |
 | **Cleanup plan: temporary and broad rules** | **Compliance frameworks: packs, import / export, scope** |
 | [![Cleanup plan](../img/web-cleanup.png)](../img/web-cleanup.png) | [![Frameworks](../img/web-compliance-frameworks.png)](../img/web-compliance-frameworks.png) |
-| **Guided editor of a framework** | |
-| [![Editor](../img/web-compliance-editor.png)](../img/web-compliance-editor.png) | |
+| **Guided editor of a framework** | **Rule detail panel** |
+| [![Editor](../img/web-compliance-editor.png)](../img/web-compliance-editor.png) | [![Rule detail](../img/web-rule-detail.png)](../img/web-rule-detail.png) |
+| **Baseline** | **Suppression rule with a preview** |
+| [![Baseline](../img/web-baseline.png)](../img/web-baseline.png) | [![Suppression rule](../img/web-suppression.png)](../img/web-suppression.png) |
+| **Policy library** | **Objects to tidy** |
+| [![Policy library](../img/web-policy-library.png)](../img/web-policy-library.png) | [![Objects](../img/web-cleanup-objects.png)](../img/web-cleanup-objects.png) |
+| **Inbox** | **Getting started** |
+| [![Inbox](../img/web-inbox.png)](../img/web-inbox.png) | [![Getting started](../img/web-getting-started.png)](../img/web-getting-started.png) |
 
 - **Dashboard**: risk score of each firewall with its trend, number of rules and findings, critical findings, comparison charts, latest analyses
 - **Firewall page**: overview (risk score over time, findings by severity, actions, rules and risk per interface, most severe findings), filterable tables of rules, audit findings, changes, NAT and rule usage, zone matrix, Graphviz graphs displayed in the page (zones view and one graph per interface), PDF / HTML / Excel / CSV reports, history of the stored analyses
@@ -108,6 +114,12 @@ Commands of the application are run in the container, for example
 - **Temporary rules**: an end date on a rule (Rule review); the expired ones are flagged, listed in the cleanup plan, reminded daily and announced
 - **Cleanup plan**: also lists broad “pass” rules with little traffic (from the hit counters) to tighten or remove, and the ones with a lot of traffic to log, then replace by the flows seen
 - **Executive report**: a one-page summary for managers (score trend, environments, sites, most exposed firewalls, accepted risks by expiry, follow-up, compliance), printable and as a PDF
+- **Accepting many findings at once**: *Accept the current state as a baseline* (every active finding of an analysis, as one accepted risk with a mandatory end date, so only new findings count) and *suppression rules* (patterns on check, interface, text and severity, with a preview; never CRITICAL findings)
+- **Policy library**: ready-made compliance policies in packs (Internet exposure, Segmentation, Good practice), added in one click to the global policy or to a site or tag, then adapted
+- **Rules**: a *First seen* / *Last changed* column and a **detail panel** per rule (fields, owner and ticket, findings, accepted risks, traffic, change reviews, fixes, timeline of what changed); cleanup plan with the **unused, empty and duplicate objects**
+- **Reports**: scheduled e-mail reports also send the executive report and the compliance reports (PDF); the **name and logo of your organisation** head the PDF reports
+- **Inbox** (the bell): what waits for you, unread first; **Getting started** list for the administrators; **tables**: sort, choose the columns, CSV export of what is shown, pages
+- **Multi-select fields**: the fields that take several values (the scope of a compliance framework, the tags of a firewall, the firewalls of a user or of an alert channel) are chips with a search box over the sites, tags, environments and firewalls that exist (free entry allowed), instead of a text to write by hand
 - **Interface**: the menu is grouped (*Analysis*, *Governance*, then the administration groups, folded when not in use); a **Needs attention** list on the dashboard gathers what is waiting for a person (pending rule changes, accepted risks, overdue fixes, temporary rules, manual controls to attest, a failed analysis, stale API firewalls); **light / dark / automatic theme** (button under the menu, kept in the browser); a **menu for narrow screens** (phone, tablet); a skip link and visible keyboard focus
 - **Search**: one box (key `/`) over the pages of the application (Users, Compare...; only those the user may open), rules, NAT, findings, aliases and objects, accepted risks and remediation, limited to the firewalls the user may see
 - **Environments**: each firewall can be marked production, pre-production, staging or laboratory; the dashboard filters on it and shows the figures per environment
@@ -476,6 +488,7 @@ the firewalls (*Verify TLS certificates*, with the internal CA if needed); consi
 
 | PyFRC2G-Web (`web/`) | PyFRC2G engine (`engine/`) |
 |----------------------|----------------------------|
+| 1.5.x | 2.5.0 or later |
 | 1.4.x | 2.4.0 or later |
 | 1.3.x | 2.3.0 or later |
 | 1.2.x | 2.3.0 or later |

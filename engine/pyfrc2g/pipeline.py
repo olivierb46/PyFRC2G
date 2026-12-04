@@ -285,6 +285,10 @@ def analyse(config, rows, nat_rows, info, args, hits=None, global_csv=None):
         findings, accepted = split(findings, exceptions, config.gateway_name)
         logging.info(f"Accepted risks: {len(accepted)} finding(s) left out of the audit")
     logging.info(f"Audit: {len(findings)} finding(s)")
+    from pyfrc2g import utils
+    from pyfrc2g.analysis.objects import analyse_objects
+
+    objects = analyse_objects(rows, utils.API_ALIAS_DETAILS)
     risk = compute_risk(findings, config.risk_weights,
                         os.path.join(config.graph_output_dir, "risk_history.json"), info["generated_at"])
     logging.info(f"Risk score: {describe_risk(risk)}")
@@ -294,7 +298,7 @@ def analyse(config, rows, nat_rows, info, args, hits=None, global_csv=None):
         generated_at=info["generated_at"], rules=rows, fingerprint=info["fingerprint"],
         source_fingerprint=info.get("source_fingerprint"), audit=findings, changes=changes,
         nat=nat_rows, interfaces_filter=info.get("interfaces_filter"), risk=risk,
-        matrix=matrix, hits=hits_rows,
+        matrix=matrix, hits=hits_rows, objects=objects,
         extra_meta=info.get("extra_meta"), hits_note=info.get("hits_note"), accepted=accepted,
     )
 
@@ -306,6 +310,7 @@ def write_csv_files(report, out, host, rule_fields):
     from pyfrc2g.analysis.exceptions import ACCEPTED_FIELDNAMES
     from pyfrc2g.analysis.hits import HITS_FIELDNAMES
     from pyfrc2g.analysis.matrix import MATRIX_FIELDNAMES
+    from pyfrc2g.analysis.objects import OBJECTS_FIELDNAMES
     from pyfrc2g.model.nat import NAT_FIELDNAMES
     from pyfrc2g.outputs.csv_files import write_csv
 
@@ -314,7 +319,7 @@ def write_csv_files(report, out, host, rule_fields):
     write_csv(os.path.join(out, f"{host}_AUDIT.csv"), AUDIT_FIELDNAMES, report.audit)
     optional = [("CHANGES", CHANGES_FIELDNAMES, report.changes), ("ACCEPTED", ACCEPTED_FIELDNAMES, report.accepted),
                 ("NAT", NAT_FIELDNAMES, report.nat),
-                ("HITS", HITS_FIELDNAMES, report.hits),
+                ("HITS", HITS_FIELDNAMES, report.hits), ("OBJECTS", OBJECTS_FIELDNAMES, report.objects),
                 ("MATRIX", MATRIX_FIELDNAMES, report.matrix["rows"] if report.matrix else None)]
     for suffix, fieldnames, rows in optional:
         if rows is not None and (rows or suffix == "CHANGES"):

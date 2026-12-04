@@ -1,0 +1,25 @@
+{% from "macros.html" import badge %}
+{% set r = d.rule or {} %}{% set h = d.history %}
+<div class="rule-detail">
+<h2>{{ "Rule #" ~ r["RULE ORDER"] if d.present else "Rule removed" }} <span class="muted small">{{ r.GATEWAY }}</span>{% if r.DISABLED == "True" %} {{ badge("disabled") }}{% endif %}</h2>
+{% if d.present %}<div class="rule-line">{{ badge(r.ACTION|upper, r.ACTION) }} <b>{{ r.SOURCE }}</b> → <b>{{ r.DESTINATION }}</b> <span class="muted">{{ r.PROTOCOL }} {{ r.PORT }}</span></div>
+{% if r.COMMENT %}<p class="muted">{{ r.COMMENT }}</p>{% endif %}{% else %}<p class="muted">This rule is not in the analysis shown any more; its history is kept.</p>{% endif %}
+<dl class="kv">
+  {% if h %}<dt>First seen</dt><dd>{{ h.first_seen }}</dd><dt>Last changed</dt><dd>{{ h.last_changed }}{% if h.changes %} <span class="muted">({{ h.changes }} change{{ "s" if h.changes > 1 }})</span>{% endif %}</dd>{% if h.removed %}<dt>Removed</dt><dd>{{ h.removed }}</dd>{% endif %}{% endif %}
+  <dt>Key</dt><dd class="mono small">{{ d.key }}</dd>
+  <dt>Owner</dt><dd>{{ d.notes.owner or "—" }}</dd><dt>Ticket</dt><dd>{{ d.notes.ticket or "—" }}</dd>
+  <dt>Reviewed</dt><dd>{{ d.notes.reviewed or "never" }}{% if d.notes.reviewer %} <span class="muted">by {{ d.notes.reviewer }}</span>{% endif %}</dd>
+  {% if d.notes.expires %}<dt>Temporary until</dt><dd>{{ d.notes.expires }}</dd>{% endif %}
+  {% if d.notes.comment %}<dt>Note</dt><dd>{{ d.notes.comment }}</dd>{% endif %}
+</dl>
+{% if d.hits %}<h3>Traffic</h3><dl class="kv"><dt>Status</dt><dd>{{ d.hits.STATUS }}</dd><dt>Packets</dt><dd>{{ d.hits.PACKETS }}</dd><dt>Bytes</dt><dd>{{ d.hits.BYTES }}</dd><dt>Last traffic</dt><dd>{{ d.hits["LAST TRAFFIC SEEN"] or "—" }}</dd></dl>{% endif %}
+<h3>Findings <span class="muted small">({{ d.findings|length }}{% if d.accepted %} + {{ d.accepted|length }} accepted{% endif %})</span></h3>
+{% if d.findings or d.accepted %}<ul class="list-plain">{% for f in d.findings %}<li>{{ badge(f.SEVERITY) }} <b class="mono">{{ f.CHECK }}</b> <span class="small">{{ f.DETAIL }}</span></li>{% endfor %}
+{% for f in d.accepted %}<li>{{ badge("accepted", "info") }} <b class="mono">{{ f.CHECK }}</b> <span class="small">{{ f.REASON }} <span class="muted">({{ f["ACCEPTED BY"] }}{% if f.EXPIRES %}, until {{ f.EXPIRES }}{% endif %})</span></span></li>{% endfor %}</ul>{% else %}<p class="muted">No finding on this rule.</p>{% endif %}
+{% if d.exceptions %}<h3>Accepted risks</h3><ul class="list-plain">{% for e in d.exceptions %}<li><b class="mono">{{ e.check_name }}</b> <span class="small">{{ e.reason }}</span> <span class="muted small">{{ e.status }}{% if e.expires %}, until {{ e.expires }}{% endif %}</span></li>{% endfor %}</ul>{% endif %}
+{% if d.fixes %}<h3>Fixes</h3><ul class="list-plain">{% for i in d.fixes %}<li><b class="mono">{{ i.check_name }}</b> {{ i.status }} <span class="muted small">{{ i.assignee or "unassigned" }}{% if i.due %}, due {{ i.due }}{% endif %}</span></li>{% endfor %}</ul>{% endif %}
+{% if d.reviews %}<h3>Change review</h3><ul class="list-plain">{% for c in d.reviews %}<li>{{ badge(c.change) }} <span class="small">{{ c.status }}{% if c.decided_by %} by {{ c.decided_by }}{% endif %}{% if c.ticket %}, ticket {{ c.ticket }}{% endif %}</span> <span class="muted small">{{ c.created }}</span></li>{% endfor %}</ul>{% endif %}
+<h3>History</h3>
+{% if d.events %}<ul class="list-plain">{% for e in d.events %}<li><b>{{ e.event }}</b> <span class="muted small">{{ e.time }}</span>{% if e.detail %}<div class="small">{{ e.detail }}</div>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="muted">Nothing changed since it was first seen.</p>{% endif %}
+{% if not partial %}<p><a href="{{ url_for('main.review_rules', name=gw.name) }}">Rule review</a> · <a href="{{ url_for('main.gateway', name=gw.name, tab='rules') }}">All the rules</a></p>{% endif %}
+</div>

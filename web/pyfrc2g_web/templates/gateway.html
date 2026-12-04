@@ -65,7 +65,7 @@
   <dt>Rules fingerprint</dt><dd class="mono">{{ data.fingerprint }}</dd></dl></div>
 
 {% elif tab == "rules" %}
-{{ data_table("rules", rule_fields, data.rules, row_class=rule_class) }}
+{{ data_table("rules", rule_fields + ["FIRST SEEN", "LAST CHANGED"], rules_view, row_class=rule_class, detail=rule_url) }}
 
 {% elif tab == "audit" %}
 {% call(field, value) data_table("audit", ["SEVERITY", "CHECK", "GATEWAY", "RULE ORDER", "RULE", "DETAIL"], data.audit, empty="No finding: nothing to report.") %}{% if field == "SEVERITY" %}{{ badge(value) }}{% else %}{{ value }}{% endif %}{% endcall %}
@@ -82,6 +82,17 @@
   </div>
   <label for="acc-reason">Justification</label><input type="text" id="acc-reason" name="reason" maxlength="500" required>
   <div class="form-actions"><button class="btn">{{ "Accept this risk" if can("approve_risk") else "Propose this risk for approval" }}</button></div>
+</form></details>
+<details class="card section"><summary><b>Accept the current state as a baseline</b> <span class="muted">({{ data.audit|length }} findings: only the new ones will count)</span></summary>
+<form method="post" action="{{ url_for('main.accept_baseline', name=gw.name) }}">{{ csrf() }}<input type="hidden" name="analysis_id" value="{{ analysis.id }}">
+  <p class="help">For a rule base inherited as it is: every active finding of this analysis is accepted at once, as <b>one</b> accepted risk with a justification and an end date (a debt to pay down, not a permanent exception). Findings that appear later are not part of it, so they alert and count. CRITICAL findings are left out unless you tick the box.</p>
+  <div class="grid cols-2">
+    <div><label for="bl-expires">Ends on</label><input type="date" id="bl-expires" name="expires" required></div>
+    <div><label for="bl-owner">Owner <span class="muted">(optional)</span></label><input type="text" id="bl-owner" name="owner" maxlength="64"></div>
+  </div>
+  <label for="bl-reason">Justification</label><input type="text" id="bl-reason" name="reason" maxlength="500" required placeholder="e.g. Inherited rule base, cleaned up by the end of next year">
+  <label class="check"><input type="checkbox" name="include_critical" value="1"> include the CRITICAL findings</label>
+  <div class="form-actions"><button class="btn">{{ "Accept the baseline" if can("approve_risk") else "Propose the baseline for approval" }}</button></div>
 </form></details>
 {% endif %}
 {% if can('analyse') and data.audit %}

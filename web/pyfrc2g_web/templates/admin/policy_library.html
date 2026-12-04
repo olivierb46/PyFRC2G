@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, badge %}
+{% block title %}Policy library{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Policy library</h1>
+<div class="sub">Ready-made compliance policies: tick the ones you want and where they go. A policy is a rule checked at every analysis (violations show in the audit as <code>POLICY:&lt;id&gt;</code>). Interface names such as <code>wan</code>, <code>GUEST</code> or <code>DMZ</code> are examples: adapt them in the policy afterwards (<a href="{{ url_for('admin.settings') }}">Settings</a>, <a href="{{ url_for('admin.policies') }}">Policies by site / tag</a>). They apply from the next analysis.</div></div></div>
+<form method="get" class="card"><div class="filters-bar"><label for="target">Add them to</label>
+<select id="target" name="target" data-autosubmit><option value="global" {{ "selected" if target == "global" }}>the global policy (every firewall)</option>
+{% for s in sites %}<option value="site:{{ s }}" {{ "selected" if target == "site:" ~ s }}>the policy of site {{ s }}</option>{% endfor %}
+{% for t in tags %}<option value="tag:{{ t }}" {{ "selected" if target == "tag:" ~ t }}>the policy of tag {{ t }}</option>{% endfor %}</select><noscript><button class="btn small">Choose</button></noscript></div></form>
+<form method="post">{{ csrf() }}<input type="hidden" name="target" value="{{ target }}">
+{% for pack in packs %}<div class="card section"><h2>{{ pack.name }}</h2><div class="muted small">{{ pack.description }}</div>
+<div class="table-wrap mt"><table><thead><tr><th></th><th>Policy</th><th>Severity</th><th>What it checks</th></tr></thead><tbody>
+{% for p in pack.policies %}<tr><td><input type="checkbox" name="policy" value="{{ p.id }}" aria-label="Add {{ p.id }}"></td>
+<td><b class="mono">{{ p.id }}</b>{% if p.id in present %} <span class="badge ok">already there</span>{% endif %}<div class="small muted">{{ p.description }}</div></td>
+<td>{{ badge(p.severity) }}</td><td class="small mono">{% for k, v in p.match.items() %}{{ k }}={{ v }}{{ " " if not loop.last }}{% endfor %}{% if p.require %}<br>must have: {% for k, v in p.require.items() %}{{ k }}={{ v }}{% endfor %}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></div>{% endfor %}
+<div class="form-actions"><button class="btn">Add the ticked policies</button></div>
+</form>
+{% endblock %}

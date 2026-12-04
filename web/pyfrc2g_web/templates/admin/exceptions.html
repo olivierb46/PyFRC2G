@@ -10,7 +10,7 @@
 <div class="table-wrap"><table><thead><tr><th>Status</th><th>Check</th><th>Firewall</th><th>Rule</th><th>Reason</th><th>Owner</th><th>Expires</th><th>Proposed / accepted by</th><th>Decision</th><th></th></tr></thead><tbody>
 {% for e in items %}{% set expired = e.expires and e.expires < today %}<tr>
 <td>{% if e.status == 'pending' %}{{ badge("pending approval", "MEDIUM") }}{% elif e.status == 'rejected' %}{{ badge("rejected", "CRITICAL") }}{% elif expired %}{{ badge("expired", "MEDIUM") }}{% elif e.id in soon %}{{ badge("expires in " ~ soon[e.id] ~ " d", "HIGH") }}{% else %}{{ badge("active", "ok") }}{% endif %}{% if e.id in unused %}<br>{{ badge("unused", "info") }}<span class="muted small" title="{{ unused[e.id] }}"> {{ unused[e.id] }}</span>{% endif %}{% if e.renews %}<br><span class="muted small">renews #{{ e.renews }}</span>{% endif %}</td>
-<td class="mono">{{ e.check_name }}</td><td>{{ e.gateway or "all firewalls" }}</td><td class="small">{{ e.rule_key or "every rule" }}</td>
+<td class="mono">{{ e.check_name }}{% if e["keys"] is not none %}<div class="small muted">{{ e["keys"]|length }} findings</div>{% endif %}</td><td>{{ e.gateway or "all firewalls" }}</td><td class="small">{% if e.pattern %}{{ describe(e.pattern) }}{% elif e["keys"] is not none %}the findings of the baseline{% else %}{{ e.rule_key or "every rule" }}{% endif %}</td>
 <td>{{ e.reason }}</td><td>{{ e.owner or "—" }}</td><td class="nowrap">{{ e.expires or "never" }}</td><td class="muted small">{{ e.username }}<br>{{ e.created }}</td>
 <td class="muted small">{% if e.approver %}{{ e.approver }}<br>{{ e.decided }}{% else %}—{% endif %}</td>
 <td><div class="cell-actions">{% if can('approve_risk') %}
@@ -20,4 +20,27 @@
 {% if e.renewable and can('propose_risk') %}<form class="inline-row" method="post" action="{{ url_for('admin.renew_exception', exception_id=e.id) }}">{{ csrf() }}<input type="date" name="expires" min="{{ today }}" required aria-label="New expiry date of the accepted risk {{ e.id }}"> <button class="btn small secondary" title="New acceptance with this expiry date">Renew</button></form>{% endif %}</div></td>
 </tr>{% endfor %}</tbody></table></div>
 {% else %}<div class="card empty">No accepted risk.</div>{% endif %}
+{% if can('propose_risk') and not is_restricted() %}
+<details class="card section" {{ "open" if pattern_form or preview }}><summary><b>New suppression rule</b> <span class="muted">(accept every finding that matches some conditions)</span></summary>
+<form method="post" action="{{ url_for('admin.exception_pattern') }}">{{ csrf() }}
+  <p class="help">Instead of accepting findings one by one: <i>every NO_DESCRIPTION on the GUEST interface</i>, <i>every SHADOWED whose rule contains "legacy"</i>. All the conditions you fill in must hold. A rule never accepts <b>CRITICAL</b> findings (accept those one by one). Preview first: it shows what would be accepted today.</p>
+  <div class="grid cols-4">
+    <div><label for="p-check">Check</label><input type="text" id="p-check" name="check" list="p-checks" maxlength="100" value="{{ pattern_form.check or '' }}" placeholder="any, or NO_DESCRIPTION, POLICY:*"><datalist id="p-checks">{% for c in ("ANY_ANY", "WAN_EXPOSED", "ZONE_TRUST", "SHADOWED", "REDUNDANT", "PARTIAL_OVERLAP", "DISABLED", "NO_DESCRIPTION", "UNUSED", "NO_RECENT_TRAFFIC") %}<option value="{{ c }}">{% endfor %}</datalist></div>
+    <div><label for="p-interface">Interface</label><input type="text" id="p-interface" name="interface" maxlength="100" value="{{ pattern_form.interface or '' }}" placeholder="GUEST, DMZ*"></div>
+    <div><label for="p-contains">Rule or detail contains</label><input type="text" id="p-contains" name="contains" maxlength="100" value="{{ pattern_form.contains or '' }}" placeholder="legacy"></div>
+    <div><label for="p-severity">Severity</label><select id="p-severity" name="severity"><option value="">any (not critical)</option>{% for s in ("HIGH", "MEDIUM", "LOW") %}<option {{ "selected" if pattern_form.severity == s }}>{{ s }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="grid cols-3">
+    <div><label for="p-firewall">On</label><select id="p-firewall" name="firewall"><option value="">all firewalls</option>{% for n in firewall_names %}<option {{ "selected" if pattern_form.firewall == n }}>{{ n }}</option>{% endfor %}</select></div>
+    <div><label for="p-owner">Owner <span class="muted">(optional)</span></label><input type="text" id="p-owner" name="owner" maxlength="64" value="{{ pattern_form.owner or '' }}"></div>
+    <div><label for="p-expires">Expires on <span class="muted">(optional)</span></label><input type="date" id="p-expires" name="expires" min="{{ today }}" value="{{ pattern_form.expires or '' }}"></div>
+  </div>
+  <label for="p-reason">Justification <span class="muted">(to save)</span></label><input type="text" id="p-reason" name="reason" maxlength="500" value="{{ pattern_form.reason or '' }}">
+  <div class="form-actions"><button class="btn secondary" name="action" value="preview">Preview</button> <button class="btn" name="action" value="save">{{ "Save the rule" if can("approve_risk") else "Propose the rule" }}</button></div>
+</form>
+{% if preview %}<div class="section"><h3>Would accept {{ preview.total }} finding(s){% if preview.by_firewall %} <span class="muted small">({% for n, c in preview.by_firewall.items() %}{{ n }}: {{ c }}{{ ", " if not loop.last }}{% endfor %})</span>{% endif %}</h3>
+{% if preview.samples %}<div class="table-wrap"><table><thead><tr><th>Firewall</th><th>Severity</th><th>Check</th><th>Interface</th><th>Rule</th></tr></thead><tbody>
+{% for f in preview.samples %}<tr><td>{{ f.FIREWALL }}</td><td>{{ badge(f.SEVERITY) }}</td><td class="mono">{{ f.CHECK }}</td><td>{{ f.GATEWAY }}</td><td class="small">{{ f.RULE }}</td></tr>{% endfor %}</tbody></table></div>
+{% if preview.total > preview.samples|length %}<p class="help">First {{ preview.samples|length }} shown.</p>{% endif %}{% else %}<p class="help">Nothing matches at the moment.</p>{% endif %}</div>{% endif %}
+</details>{% endif %}
 {% endblock %}

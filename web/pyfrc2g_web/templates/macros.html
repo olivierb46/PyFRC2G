@@ -14,9 +14,12 @@
 </tbody></table></div>
 {% endmacro %}
 
+{#- The suggestions of the firewall scope fields (data-multiselect="prefixed"): put it once in the page. -#}
+{% macro scope_datalist() %}<datalist id="scope-options">{% for o in scope_options() %}<option value="{{ o }}">{% endfor %}</datalist>{% endmacro %}
+
 {% macro level_badge(level) %}{% if level %}<span class="badge {{ level }}">{{ level }}</span>{% else %}<span class="muted">—</span>{% endif %}{% endmacro %}
 
-{% macro data_table(id, fields, rows, row_class=None, empty="Nothing to show.") %}
+{% macro data_table(id, fields, rows, row_class=None, empty="Nothing to show.", detail=None) %}
 {% if rows %}
 <div class="table-tools">
   <input type="text" id="{{ id }}-search" placeholder="Search all columns…" aria-label="Search">
@@ -25,7 +28,7 @@
 <div class="table-wrap"><table data-filter data-search="{{ id }}-search" data-count="{{ id }}-count">
 <thead><tr>{% for f in fields %}<th>{{ f }}</th>{% endfor %}</tr>
 <tr class="filters">{% for f in fields %}<th><input type="text" aria-label="Filter {{ f }}" placeholder="filter"></th>{% endfor %}</tr></thead>
-<tbody>{% for row in rows %}<tr class="{{ row_class(row) if row_class else '' }}">{% for f in fields %}<td>{{ caller(f, row[f]) if caller else row[f] }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+<tbody>{% for row in rows %}<tr class="{{ row_class(row) if row_class else '' }}">{% for f in fields %}<td>{% if detail and loop.first %}<a href="{{ detail(row) }}" data-rule-detail>{% endif %}{{ caller(f, row[f]) if caller else row[f] }}{% if detail and loop.first %}</a>{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
 </table></div>
 {% else %}<div class="card empty">{{ empty }}</div>{% endif %}
 {% endmacro %}

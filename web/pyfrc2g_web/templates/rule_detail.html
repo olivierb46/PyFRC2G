@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Rule · {{ gw.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Rule · <a class="plain" href="{{ url_for('main.gateway', name=gw.name, tab='rules') }}">{{ gw.name }}</a></h1>
+<div class="sub">Everything known about this rule, on the analysis of {{ analysis.created }}.</div></div></div>
+<div class="card">{% include "rule_panel.html" %}</div>
+{% endblock %}

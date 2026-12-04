@@ -21,6 +21,10 @@
   <div class="card kpi"><span class="label">Average risk score</span><span class="value">{{ kpis.average if kpis.average is not none else "—" }}</span></div>
 </div>
 
+{% if steps %}{% set finished = steps|selectattr("done")|list|length %}<details class="card section getting-started" data-remember="getting-started" open>
+<summary><span class="gs-title">Getting started <span class="muted small">{{ finished }} of {{ steps|length }} done</span></span><span class="gs-bar" aria-hidden="true"><span class="gs-fill" data-done="{{ finished }}" data-total="{{ steps|length }}"></span></span></summary>
+<ul class="steps">{% for s in steps %}<li class="{{ 'done' if s.done }}"><span class="mark" aria-hidden="true">{{ "✓" if s.done else "○" }}</span><span class="what"><b>{{ s.title }}</b><div class="small muted">{{ s.help }}</div></span>{% if not s.done %}<a class="btn small secondary" href="{{ url_for(s.endpoint) }}">Do it</a>{% endif %}</li>{% endfor %}</ul>
+<form class="mt" method="post" action="{{ url_for('main.onboarding_dismiss') }}" data-confirm="Hide the getting-started list for good?">{{ csrf() }}<button class="btn small secondary">Hide for good</button> <span class="muted small">Or fold it with the arrow: it stays folded.</span></form></details>{% endif %}
 {% if todo %}<div class="section"><h2>Needs attention</h2>
 <ul class="attention">{% for t in todo %}<li class="{{ t.level }}"><span class="count">{{ t.count }}</span><span class="what">{{ t.label }}</span><a class="btn small secondary" href="{{ url_for(t.endpoint, **t.args) }}">Open</a></li>{% endfor %}</ul></div>
 {% elif gateways %}<div class="section"><p class="muted">✓ Nothing needs your attention.</p></div>{% endif %}

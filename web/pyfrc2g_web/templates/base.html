@@ -56,6 +56,7 @@
     <form class="side-search" method="get" action="{{ url_for('main.search_page') }}" role="search"><input type="search" id="global-search" name="q" maxlength="100" placeholder="Search…  ( / )" aria-label="Search rules, findings, aliases, firewalls" value="{{ request.args.get('q', '') if request.endpoint == 'main.search_page' else '' }}"></form>
     <nav class="nav" aria-label="Main">
       {{ nav('main.dashboard', 'Dashboard', 'dashboard') }}
+      {% if inbox_unread() is not none %}<a href="{{ url_for('main.inbox_page') }}" class="{{ 'active' if request.endpoint == 'main.inbox_page' }}">{{ icon('bell') }}Inbox{% if inbox_unread() %} <span class="nav-count" title="Unread">{{ inbox_unread() }}</span>{% endif %}</a>{% endif %}
       {% call group('analysis', 'Analysis', 'trends', ['main.uploads', 'main.runs', 'main.run', 'main.compare', 'main.trends', 'main.flows', 'main.simulate'], true) %}
       {{ nav('main.uploads', 'Configuration files', 'upload') }}
       {{ nav('main.runs', 'Analyses', 'runs', 'main.run') }}

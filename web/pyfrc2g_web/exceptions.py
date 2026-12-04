@@ -20,7 +20,8 @@ SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 def engine_list(exceptions):
     """Return the approved exceptions in the engine format (as in the --exceptions file)."""
     # Pending and rejected exceptions are not applied.
-    return [{"check": e["check_name"], "rule": e.get("rule_key") or "", "gateway": e.get("gateway") or "",
+    return [{"check": e["check_name"], "findings": e.get("keys"), "pattern": e.get("pattern"),
+             "rule": e.get("rule_key") or "", "gateway": e.get("gateway") or "",
              "reason": e["reason"], "owner": e.get("owner") or "", "expires": e.get("expires") or "",
              "proposed_by": e.get("username") or "", "accepted_by": e.get("approver") or "",
              "accepted_on": (e.get("decided") or "")[:10]}
@@ -81,6 +82,42 @@ def remind(db, days, today=None):
                      f"({left} day(s)), owner {e.get('owner') or '-'}, accepted by {e.get('username')}")
         sent += 1
     return sent
+
+
+def describe(pattern):
+    """A suppression pattern in words: 'NO_DESCRIPTION on GUEST* containing "legacy"'."""
+    parts = [pattern.get("check") or "any check"]
+    if pattern.get("severity"):
+        parts.append(f"({pattern['severity']})")
+    if pattern.get("interface"):
+        parts.append(f"on {pattern['interface']}")
+    if pattern.get("contains"):
+        parts.append(f'containing "{pattern["contains"]}"')
+    return " ".join(parts)
+
+
+def preview_pattern(db, pattern, gateway=None, limit=40):
+    """
+    What a suppression pattern would accept now: {"total", "by_firewall": {name: count}, "samples": [findings]},
+    over the latest analysis of the firewall (or of every firewall).
+    """
+    from pyfrc2g.analysis.exceptions import pattern_matches
+
+    total, by_firewall, samples = 0, {}, []
+    for gw in db.gateways():
+        if gateway and gw["name"] != gateway:
+            continue
+        analyses = db.analyses(gw["id"])
+        if not analyses:
+            continue
+        data = db.analysis(analyses[0]["id"])["data"]
+        for finding in data.get("audit_all") or data.get("audit") or []:
+            if pattern_matches(pattern, finding):
+                total += 1
+                by_firewall[gw["name"]] = by_firewall.get(gw["name"], 0) + 1
+                if len(samples) < limit:
+                    samples.append(dict(finding, FIREWALL=gw["name"]))
+    return {"total": total, "by_firewall": by_firewall, "samples": samples}
 
 
 def unused(db, exceptions=None):

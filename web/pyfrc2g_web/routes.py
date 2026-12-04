@@ -235,7 +235,10 @@ def dashboard():
                              can_audit=security.can("audit"), can_approve=security.can("approve_risk"),
                              can_attest=security.can("analyse"),
                              reminder_days=current_app.config.get("RISK_REMINDER_DAYS", 14))
+    from pyfrc2g_web import onboarding
+
     return render_template("dashboard.html", gateways=gateways, runs=runs, kpis=kpis, next_run=next_run, todo=todo,
+                           steps=onboarding.visible(db()) if security.can("manage") else [],
                            schedule=db().settings().get("schedule"), sites=sites, tags=tags,
                            site=site, tag=tag, environments=environments, environment=request.args.get("env", ""),
                            by_environment=by_environment)
@@ -303,6 +306,17 @@ def gateway(name):
                  "folder_origin": ciso.folder_origin(settings, gw, opts["site"]), "site": opts["site"],
                  "changes": ciso.changes_evidence_for(settings, opts),
                  "uploads": db().ciso_uploads(gateway=gw["name"], limit=20)}
+    rules_view, rule_url = [], None
+    if tab == "rules" and analysis:
+        from pyfrc2g_web import rulehistory
+
+        history = rulehistory.ensure(db(), gw["name"])
+        for rule in analysis["data"].get("rules") or []:
+            key = rulehistory.key_of(rule)
+            seen = history.get(key) or {}
+            rules_view.append(dict(rule, **{"FIRST SEEN": (seen.get("first_seen") or "")[:10],
+                                            "LAST CHANGED": (seen.get("last_changed") or "")[:10], "_key": key}))
+        rule_url = lambda row: url_for("main.rule_detail", name=gw["name"], key=row["_key"])  # noqa: E731
     zone_levels = {}
     if tab == "matrix" and analysis:
         from pyfrc2g.analysis.zones import resolve_levels
@@ -312,7 +326,7 @@ def gateway(name):
         zone_levels = resolve_levels(zones.gateway_levels(db(), gw),
                                      ((analysis["data"].get("maps") or {}).get("interface_map")))
     return render_template("gateway.html", gw=gw, tab=tab, tabs=TABS, analyses=analyses, analysis=analysis,
-                           zone_levels=zone_levels,
+                           zone_levels=zone_levels, rules_view=rules_view, rule_url=rule_url,
                            ciso=ciso_info,
                            data=analysis["data"] if analysis else None, artifacts=artifacts,
                            history=db().score_history(gw["id"], 60),
@@ -341,6 +355,78 @@ def artifact(name, analysis_id, filename):
     elif mime == "text/csv" and inline:
         response.mimetype = "text/plain"
     return response
+
+
+@bp.route("/firewalls/<name>/rule")
+@login_required
+def rule_detail(name):
+    """Everything about one rule (?key=): a page, or only the panel (?partial=1) for the side drawer."""
+    from pyfrc2g_web import exceptions as accepted
+    from pyfrc2g_web import ruledetail
+
+    gw = _gateway_or_404(name)
+    key = request.args.get("key", "")
+    analyses, analysis = _selected_analysis(gw)
+    if analysis is None or not key:
+        abort(404)
+    data = accepted.apply(analysis["data"], db().exceptions(), gw["name"])
+    detail = ruledetail.build(db(), gw, data, key)
+    if detail is None:
+        abort(404)
+    template = "rule_panel.html" if request.args.get("partial") else "rule_detail.html"
+    return render_template(template, gw=gw, d=detail, analysis=analysis, partial=bool(request.args.get("partial")))
+
+
+@bp.route("/firewalls/<name>/baseline", methods=["POST"])
+@permission_required("propose_risk")
+def accept_baseline(name):
+    """
+    Accept the current state of a firewall as a baseline: every active finding of the analysis (CRITICAL ones only if
+    asked) becomes ONE accepted risk with a justification and an end date. The findings that appear later are not in
+    it. The approval rules are those of any accepted risk.
+    """
+    import re
+    from datetime import date
+
+    from pyfrc2g.analysis.exceptions import finding_ref
+
+    from pyfrc2g_web import exceptions as accepted
+
+    gw = _gateway_or_404(name)
+    analysis = db().analysis(request.form.get("analysis_id", type=int) or 0)
+    if analysis is None or analysis["gateway_id"] != gw["id"]:
+        abort(404)
+    data = accepted.apply(analysis["data"], db().exceptions(), gw["name"])
+    reason = request.form.get("reason", "").strip()
+    expires = request.form.get("expires", "").strip()
+    include = request.form.get("include_critical") == "1"
+    keys = sorted({finding_ref(f) for f in data["audit"] if include or f.get("SEVERITY") != "CRITICAL"})
+    left_out = sum(1 for f in data["audit"] if f.get("SEVERITY") == "CRITICAL") if not include else 0
+    if not reason or len(reason) > 500:
+        flash("Give the justification (500 characters max).", "error")
+    elif not re.match(r"^\d{4}-\d{2}-\d{2}$", expires) or expires <= date.today().isoformat():
+        flash("A baseline needs a future end date (YYYY-MM-DD): it is a debt to pay down.", "error")
+    elif not keys:
+        flash("No finding to put in a baseline.", "error")
+    else:
+        approve_now = security.can("approve_risk") and not current_app.config.get("RISK_FOUR_EYES")
+        text = f"Baseline of {date.today().isoformat()} ({len(keys)} findings): {reason}"
+        db().add_exception(name, "BASELINE", "", text, request.form.get("owner", "").strip()[:64], expires,
+                           g.user["username"], approver=g.user["username"] if approve_now else None, keys=keys)
+        db().add_event(g.user["username"], "baseline accepted" if approve_now else "baseline proposed",
+                       f"{name}: {len(keys)} finding(s) until {expires}")
+        note = f" {left_out} CRITICAL finding(s) left out." if left_out else ""
+        if not approve_now:
+            flash("Baseline proposed: it counts once an administrator approves it (Administration > Accepted risks)."
+                  + note, "ok")
+        else:
+            accepted.refresh(db(), {name})
+            run_id = accepted.regenerate(current_app, db(), {name}, g.user["id"])
+            flash(f"Baseline accepted: {len(keys)} findings until {expires}." + note
+                  + (" The reports are being regenerated." if run_id else ""), "ok")
+            if run_id:
+                return redirect(url_for("main.run", run_id=run_id))
+    return redirect(url_for("main.gateway", name=name, tab="audit"))
 
 
 @bp.route("/firewalls/<name>/accept", methods=["POST"])
@@ -642,6 +728,32 @@ def trends():
     return render_template("trends.html", items=items, names=names, wanted=wanted, limit=limit)
 
 
+@bp.route("/onboarding/dismiss", methods=["POST"])
+@permission_required("manage")
+def onboarding_dismiss():
+    db().set_meta("onboarding:dismissed", "1")
+    return redirect(url_for("main.dashboard"))
+
+
+# ---------------------------------------------------------------------------
+# In-app inbox
+# ---------------------------------------------------------------------------
+
+@bp.route("/inbox", methods=["GET", "POST"])
+@login_required
+def inbox_page():
+    """What waits for a person (changes to validate, accepted risks, expiries...): read, then mark as read."""
+    from pyfrc2g_web import inbox
+
+    if access.is_restricted():
+        abort(403)  # The events name firewalls: a scoped user has the dashboard list instead.
+    if request.method == "POST":
+        db().inbox_mark(g.user["id"])
+        return redirect(url_for("main.inbox_page"))
+    listed = inbox.items(db(), g.user["id"], security.can)
+    return render_template("inbox.html", items=listed, unread=sum(1 for i in listed if i["unread"]))
+
+
 # ---------------------------------------------------------------------------
 # Executive report
 # ---------------------------------------------------------------------------
@@ -662,7 +774,10 @@ def executive_report():
                                          f"site {site}" if site else "", f"tag {tag}" if tag else "") if part)
     if request.endpoint == "main.executive_pdf":
         db().add_event(g.user["username"], "export", f"executive report {scope or 'all firewalls'}")
-        response = Response(executive.to_pdf(report, scope or "all firewalls"), mimetype="application/pdf")
+        from pyfrc2g_web import branding
+
+        response = Response(executive.to_pdf(report, scope or "all firewalls", branding.get(db().settings())),
+                            mimetype="application/pdf")
         response.headers["Content-Disposition"] = (
             f'attachment; filename="pyfrc2g-executive-{datetime.now():%Y%m%d}.pdf"')
         return response
@@ -733,7 +848,8 @@ def search_page():
         sections, info = search.run(db(), access.visible_gateways(db()), query,
                                     allow_exceptions=security.can("audit") and not access.is_restricted())
         sections["pages"] = {"total": 0, "hits": search.pages(
-            query, lambda need: security.can(need) and (need != "audit" or not access.is_restricted()))}
+            query, lambda need: (not access.is_restricted()) if need == "unrestricted" else (
+                security.can(need) and (need != "audit" or not access.is_restricted())))}
         sections["pages"]["total"] = len(sections["pages"]["hits"])
     return render_template("search.html", query=query, sections=sections, labels=dict(search.SECTIONS), info=info,
                            total=sum(s["total"] for s in sections.values()) if sections else 0)
@@ -814,7 +930,9 @@ def export(fmt):
     _, gateways, _, _, site, tag = _filtered_gateways()
     items = exports.collect(db(), gateways)
     scope = " · ".join(part for part in (f"site {site}" if site else "", f"tag {tag}" if tag else "") if part)
-    content, mime = exports.build(fmt, items, scope or "all firewalls")
+    from pyfrc2g_web import branding
+
+    content, mime = exports.build(fmt, items, scope or "all firewalls", branding.get(db().settings()))
     db().add_event(g.user["username"], "export", f"{fmt} {scope or 'all firewalls'}")
     response = Response(content, mimetype=mime)
     response.headers["Content-Disposition"] = (
@@ -1110,7 +1228,10 @@ def compliance():
         label = " · ".join(part for part in (f"site {site}" if site else "", f"tag {tag}" if tag else "") if part)
         history = db().compliance_history(site).get(result["name"], [])
         db().add_event(g.user["username"], "export", f"compliance report {result['name']}")
-        response = Response(comp.to_pdf(result, history, label or "all firewalls"), mimetype="application/pdf")
+        from pyfrc2g_web import branding
+
+        response = Response(comp.to_pdf(result, history, label or "all firewalls", branding.get(db().settings())),
+                            mimetype="application/pdf")
         response.headers["Content-Disposition"] = (
             f'attachment; filename="pyfrc2g-compliance-{date.today():%Y%m%d}.pdf"')
         return response
@@ -1173,6 +1294,7 @@ def compliance_frameworks():
     from pyfrc2g_web import compliance as comp
 
     comp.migrate_legacy(db())
+    db().set_meta("onboarding:frameworks", "1")  # Looked at: that step of the getting-started list is done.
     return render_template("compliance_frameworks.html", frameworks=comp.catalogue(db().settings()),
                            describe=comp.describe_scope, pack_dir="web/pyfrc2g_web/frameworks")
 

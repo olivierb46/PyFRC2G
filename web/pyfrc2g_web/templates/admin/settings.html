@@ -3,7 +3,7 @@
 {% block title %}Settings{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Settings</h1><div class="sub">Stored encrypted in the database; applied to the next analysis.</div></div></div>
-<form method="post">{{ csrf() }}
+<form method="post" enctype="multipart/form-data">{{ csrf() }}
 <div class="grid cols-2">
   <div class="card"><h2>Automatic analysis</h2>
     <label for="schedule">Analyse the API firewalls every</label>
@@ -38,6 +38,14 @@
   <div class="help">The zones come from the analyses of your firewalls (pfSense, OPNsense, FortiGate, nfSensei); add one by name before its first analysis. A firewall can set its own levels in its settings. Saving applies the levels at once to the stored analyses.</div>
 </div>
 <details class="advanced section"><summary>Advanced options <span class="muted">maintenance windows and compliance policy: optional</span></summary>
+<div class="card section"><h2>Organisation</h2>
+  <p class="muted">Shown at the top of the PDF reports (executive report, compliance reports, dashboard export), including the ones sent by e-mail.</p>
+  <div class="grid cols-2">
+    <div><label for="org_name">Name</label><input type="text" id="org_name" name="org_name" maxlength="60" value="{{ s.org_name or '' }}" placeholder="e.g. Acme Corp - IT security"></div>
+    <div><label for="org_logo">Logo <span class="muted">(PNG or JPEG, 200 KB, 1200 x 600 pixels at most)</span></label><input type="file" id="org_logo" name="org_logo" accept="image/png,image/jpeg">
+      {% if s.org_logo %}<div class="mt"><img src="data:image/{{ s.org_logo_type or 'png' }};base64,{{ s.org_logo }}" alt="Logo" class="logo-preview"> <label class="check"><input type="checkbox" name="remove_logo" value="1"> remove it</label></div>{% endif %}</div>
+  </div>
+</div>
 <div class="card section"><h2>Maintenance windows</h2>
   <label for="change_windows">Windows when changes are expected</label>
   <textarea id="change_windows" name="change_windows" rows="3" maxlength="1000" spellcheck="false" placeholder="mon-fri 22:00-06:00&#10;sat,sun 00:00-24:00">{{ s.change_windows }}</textarea>
@@ -45,7 +53,7 @@
 </div>
 <div class="card section"><h2>Compliance policy</h2>
   <p class="muted">Global policy (a firewall can have its own or none). YAML rules checked at every analysis; violations appear in the audit as <code>POLICY:&lt;id&gt;</code>.
-  <a href="{{ url_for('admin.policy_example') }}" target="_blank" rel="noopener">Commented example</a>.</p>
+  <a href="{{ url_for('admin.policy_example') }}" target="_blank" rel="noopener">Commented example</a>, or the <a href="{{ url_for('admin.policy_library') }}">policy library</a> (ready-made policies to add in one click).</p>
   <textarea class="tall" id="policy" name="policy" spellcheck="false" placeholder="policies:&#10;  - id: no-rdp-from-wan&#10;    description: RDP must never be reachable from the Internet&#10;    severity: CRITICAL&#10;    match: {interface: wan, action: pass, port: 3389}">{{ s.policy }}</textarea>
 </div>
 </details>

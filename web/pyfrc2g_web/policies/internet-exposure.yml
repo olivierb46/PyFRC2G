@@ -1,0 +1,29 @@
+# Policies about what the Internet side may reach. "wan" is the usual name of the Internet-facing interface: change it to
+# the interface (or its description) of your firewall if it is called otherwise.
+pack: Internet exposure
+description: Services that must never be reachable from the Internet
+policies:
+  - id: no-rdp-from-wan
+    description: Remote Desktop (3389) must never be reachable from the Internet
+    severity: CRITICAL
+    match: {interface: wan, action: pass, port: 3389}
+  - id: no-telnet-from-wan
+    description: Telnet (23) must never be reachable from the Internet
+    severity: CRITICAL
+    match: {interface: wan, action: pass, port: 23}
+  - id: no-smb-from-wan
+    description: Windows file sharing (139, 445) must never be reachable from the Internet
+    severity: CRITICAL
+    match: {interface: wan, action: pass, port: [139, 445]}
+  - id: no-databases-from-wan
+    description: Database ports (SQL Server, MySQL, PostgreSQL, Oracle, MongoDB, Redis) must not be reachable from the Internet
+    severity: CRITICAL
+    match: {interface: wan, action: pass, port: [1433, 3306, 5432, 1521, 27017, 6379]}
+  - id: no-ssh-from-wan
+    description: "SSH (22) from the Internet: use a VPN, or restrict the source addresses"
+    severity: HIGH
+    match: {interface: wan, action: pass, port: 22}
+  - id: no-vnc-from-wan
+    description: VNC (5900, 5901) must not be reachable from the Internet
+    severity: HIGH
+    match: {interface: wan, action: pass, port: [5900, 5901]}

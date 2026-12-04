@@ -41,6 +41,14 @@ analysed on a schedule; a backup file is uploaded and kept as its own firewall.
 | [![Cleanup plan](./img/web-cleanup.png)](./img/web-cleanup.png) | [![History](./img/web-accepted-history.png)](./img/web-accepted-history.png) |
 | **Compliance frameworks: packs, import / export, scope** | **Guided editor of a framework** |
 | [![Frameworks](./img/web-compliance-frameworks.png)](./img/web-compliance-frameworks.png) | [![Editor](./img/web-compliance-editor.png)](./img/web-compliance-editor.png) |
+| **Rule detail panel: history, findings, traffic, notes** | **Tables: sort, columns, CSV, pages** |
+| [![Rule detail](./img/web-rule-detail.png)](./img/web-rule-detail.png) | [![Tables](./img/web-tables.png)](./img/web-tables.png) |
+| **Accept the current state as a baseline** | **Suppression rule with a preview** |
+| [![Baseline](./img/web-baseline.png)](./img/web-baseline.png) | [![Suppression rule](./img/web-suppression.png)](./img/web-suppression.png) |
+| **Policy library** | **Objects to tidy in the cleanup plan** |
+| [![Policy library](./img/web-policy-library.png)](./img/web-policy-library.png) | [![Objects](./img/web-cleanup-objects.png)](./img/web-cleanup-objects.png) |
+| **Inbox** | **Getting started and Needs attention** |
+| [![Inbox](./img/web-inbox.png)](./img/web-inbox.png) | [![Getting started](./img/web-getting-started.png)](./img/web-getting-started.png) |
 | **Accounts and account review** | **Interactive HTML report** |
 | [![Users](./img/web-users-review.png)](./img/web-users-review.png) | [![HTML report](./img/html-report.png)](./img/html-report.png) |
 
@@ -49,7 +57,7 @@ analysed on a schedule; a backup file is uploaded and kept as its own firewall.
 | Folder | Package | What it is |
 |--------|---------|------------|
 | [`engine/`](engine/) | `pyfrc2g` | The engine and the command line tool: parsers, audit, change report, compliance policy, risk score, zone matrix, graphs, PDF / HTML / Excel / CSV reports, CISO Assistant upload. **Everything you need without a web interface.** |
-| [`web/`](web/) | `pyfrc2g-web` | The web application (Flask), which uses the engine: dashboard per environment, charts and graphs per firewall, API firewalls and uploaded files, four roles with per-firewall scopes, optional OpenID Connect sign-in and two-factor authentication, accepted risks with approval, renewal, history and expiry, trust zones, compliance frameworks (packs, guided editor, attested manual controls, scope, history, PDF report), validation of the rule changes, temporary rules, remediation tracking, executive report, trends, rule review, cleanup plan, rule simulation, flow search, global search, compliance mapping, REST API and Prometheus metrics, alerts and scheduled reports by email, SIEM export, encrypted backups, data encrypted in SQLite. |
+| [`web/`](web/) | `pyfrc2g-web` | The web application (Flask), which uses the engine: dashboard per environment, charts and graphs per firewall, API firewalls and uploaded files, four roles with per-firewall scopes, optional OpenID Connect sign-in and two-factor authentication, accepted risks with approval, renewal, history and expiry, baseline and suppression rules, policy library, rule history and detail, trust zones, compliance frameworks (packs, guided editor, attested manual controls, scope, history, PDF report), validation of the rule changes, temporary rules, remediation tracking, executive report, trends, rule review, cleanup plan, rule simulation, flow search, global search, compliance mapping, REST API and Prometheus metrics, alerts and scheduled reports by email, SIEM export, encrypted backups, data encrypted in SQLite. |
 
 Full documentation: [`engine/README.md`](engine/README.md) and [`web/README.md`](web/README.md).
 How the analysis works and how to read the results (risk score, findings, accepted risks, reports, CISO Assistant): [`HOW_IT_WORKS.md`](HOW_IT_WORKS.md) (also shown in the web application, page *How it works*).

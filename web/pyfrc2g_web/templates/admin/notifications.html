@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf %}
+{% from "macros.html" import csrf, scope_datalist %}
 {% block title %}Notifications{% endblock %}
 {% block content %}
+{{ scope_datalist() }}
 <div class="page-head"><div><h1>Notifications &amp; reports</h1>
 <div class="sub">Alerts after an analysis (new critical finding, risk drift) and periodic reports by email.</div></div></div>
 
@@ -57,7 +58,7 @@
     <div class="grid cols-2">
       <div><label for="c_detail">Content</label><select id="c_detail" name="detail"><option value="minimal">Minimal: firewall, score, counts</option><option value="full">Detailed: also the new findings (rule, check, detail)</option></select>
         <div class="help">Prefer <i>minimal</i> for external services (Slack, Teams): findings describe your network.</div></div>
-      <div><label for="c_scope">Limit to firewalls (optional)</label><input type="text" id="c_scope" name="scope" placeholder="site: Paris; tag: prod; fw: fw1"><div class="help">Empty = every firewall.</div></div>
+      <div><label for="c_scope">Limit to firewalls (optional)</label><input type="text" id="c_scope" name="scope" list="scope-options" data-multiselect="prefixed" placeholder="every firewall: pick a site, a tag or a firewall"><div class="help">Empty = every firewall.</div></div>
     </div>
     <div class="form-actions"><button class="btn">Add the channel</button></div>
   </form>
@@ -82,7 +83,7 @@
   <form method="post">{{ csrf() }}<input type="hidden" name="action" value="add_schedule">
     <div class="grid cols-3">
       <div><label for="s_name">Name</label><input type="text" id="s_name" name="name" required maxlength="60"></div>
-      <div><label for="s_format">Format</label><select id="s_format" name="format"><option value="pdf">PDF summary</option><option value="xlsx">Excel workbook</option><option value="digest">Weekly summary (text in the email)</option></select></div>
+      <div><label for="s_format">Format</label><select id="s_format" name="format"><option value="pdf">PDF summary</option><option value="xlsx">Excel workbook</option><option value="executive">Executive report (PDF)</option><option value="compliance">Compliance reports (one PDF per framework)</option><option value="digest">Weekly summary (text in the email)</option></select></div>
       <div><label for="s_cron">Schedule <span class="muted">(cron)</span></label><input type="text" id="s_cron" name="cron" class="mono" list="cron-examples" value="0 7 * * 1" required maxlength="100" autocomplete="off" spellcheck="false"></div>
       <div><label for="s_site">Site <span class="muted">(optional)</span></label><input type="text" id="s_site" name="site" maxlength="64"></div>
       <div><label for="s_tag">Tag <span class="muted">(optional)</span></label><input type="text" id="s_tag" name="tag" maxlength="64"></div>

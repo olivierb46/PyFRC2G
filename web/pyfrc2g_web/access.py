@@ -199,5 +199,33 @@ def pending_changes():
     return g.pending_changes
 
 
+def known_tags():
+    """The tags already given to firewalls (suggestions for the tag fields)."""
+    if "known_tags" not in g:
+        g.known_tags = sorted({t for gw in labelled_gateways(current_app.db) for t in gw["tags"]})
+    return g.known_tags
+
+
+def scope_options():
+    """'site: Paris', 'tag: prod', 'fw: fw1'...: what a firewall scope (users, alert channels) can name."""
+    if "scope_options" not in g:
+        gateways = labelled_gateways(current_app.db)
+        g.scope_options = ([f"site: {s}" for s in sorted({gw["site"] for gw in gateways if gw["site"]})]
+                           + [f"tag: {t}" for t in sorted({t for gw in gateways for t in gw["tags"]})]
+                           + [f"fw: {n}" for n in sorted(gw["name"] for gw in gateways)])
+    return g.scope_options
+
+
+def inbox_unread():
+    """Unread events of the in-app inbox for the signed-in user (0 for a user limited to some firewalls)."""
+    if g.get("user") is None or is_restricted():
+        return None
+    if "inbox_unread" not in g:
+        from pyfrc2g_web import inbox
+
+        g.inbox_unread = inbox.unread(current_app.db, g.user["id"])
+    return g.inbox_unread
+
+
 def visible_names(db, user=None):
     return {gw["name"] for gw in visible_gateways(db, user)}

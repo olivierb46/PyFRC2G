@@ -24,7 +24,7 @@ class RunReport:
     def __init__(self, gateway_name, gateway_type, source, generated_at, rules,
                  fingerprint="", source_fingerprint="", audit=None, changes=None, nat=None,
                  interfaces_filter=None, risk=None, matrix=None, hits=None, extra_meta=None,
-                 hits_note=None, accepted=None):
+                 hits_note=None, accepted=None, objects=None):
         self.gateway_name = gateway_name
         self.gateway_type = gateway_type
         self.source = source
@@ -34,6 +34,7 @@ class RunReport:
         self.source_fingerprint = source_fingerprint
         self.audit = audit or []
         self.accepted = accepted or []  # Findings accepted by an exception (reason, owner, expiry, who accepted it).
+        self.objects = objects or []  # objects.analyse_objects() rows (unused / duplicate aliases).
         self.changes = changes  # None = no previous snapshot to compare with.
         self.nat = nat or []
         self.interfaces_filter = interfaces_filter

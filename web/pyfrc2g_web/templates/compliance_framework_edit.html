@@ -12,7 +12,7 @@
   <p class="help">Which firewalls are evaluated for this framework: those of the sites, with the tags, in the environments or named below (any of them). Empty = every firewall.</p>
   <div class="grid cols-2">
     {% for key, label in (("sites", "Sites"), ("tags", "Tags"), ("environments", "Environments"), ("firewalls", "Firewalls")) %}
-    <div><label for="scope_{{ key }}">{{ label }}</label><input type="text" id="scope_{{ key }}" name="scope_{{ key }}" list="dl-{{ key }}" value="{{ fw.scope[key]|join(', ') }}" placeholder="comma separated">
+    <div><label for="scope_{{ key }}">{{ label }}</label><input type="text" id="scope_{{ key }}" name="scope_{{ key }}" list="dl-{{ key }}" data-multiselect value="{{ fw.scope[key]|join(', ') }}" placeholder="comma separated">
       <datalist id="dl-{{ key }}">{% for v in choices[key] %}<option value="{{ v }}">{% endfor %}</datalist></div>{% endfor %}
   </div>
 </div>

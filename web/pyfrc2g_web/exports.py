@@ -105,7 +105,7 @@ def _xlsx(items, scope):
     return out.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-def _pdf(items, scope):
+def _pdf(items, scope, branding=None):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import getSampleStyleSheet
@@ -134,7 +134,9 @@ def _pdf(items, scope):
     analysed = [i for i in items if i["data"]]
     scores = [i["gateway"]["score"] for i in analysed if i["gateway"].get("score") is not None]
     totals = {s: sum((i["data"].get("severities") or {}).get(s, 0) for i in analysed) for s in SEVERITIES}
-    story = [Paragraph("Firewall rules: security review", styles["Title"]),
+    from pyfrc2g_web import branding as brand
+
+    story = brand.flowables(branding, styles, mm) + [Paragraph("Firewall rules: security review", styles["Title"]),
              Paragraph(escape(f"Scope: {scope} · generated {datetime.now():%Y-%m-%d %H:%M} by PyFRC2G"),
                        styles["Normal"]), Spacer(1, 4 * mm),
              Paragraph(escape(f"{len(items)} firewall(s), {len(analysed)} analysed · average risk score "
@@ -176,6 +178,6 @@ def collect(db, gateways):
     return items
 
 
-def build(fmt, items, scope):
-    """Return (content bytes, MIME type) of the export; fmt is 'xlsx' or 'pdf'."""
-    return (_xlsx if fmt == "xlsx" else _pdf)(items, scope)
+def build(fmt, items, scope, branding=None):
+    """Return (content bytes, MIME type) of the export; fmt is 'xlsx' or 'pdf' (the PDF carries the branding)."""
+    return _xlsx(items, scope) if fmt == "xlsx" else _pdf(items, scope, branding)
