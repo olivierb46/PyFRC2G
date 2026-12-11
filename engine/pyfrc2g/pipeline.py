@@ -170,6 +170,7 @@ def process_firewall(loaded, args, from_backup):
     if info.get("maps"):
         _apply_maps(info["maps"])
     interfaces = parse_interfaces(args)
+    all_entries = entries  # RULE ORDER follows the firewall's own list, whatever the filters.
     if interfaces:
         entries = filter_by_interfaces(entries, interfaces)
         nat_entries = filter_by_interfaces(nat_entries or [], interfaces, keep_floating=False)
@@ -184,7 +185,7 @@ def process_firewall(loaded, args, from_backup):
                      "--no-automatic-rules to leave them out)")
 
     logging.info(f"Retrieved {len(entries)} rules from {config.gateway_type} ({config.gateway_name})")
-    rows = build_rule_rows(entries, config)
+    rows = build_rule_rows(entries, config, numbering=all_entries)
     if getattr(args, "ip_version", None):
         rows = filter_by_ip_version(rows, args.ip_version)
         logging.info(f"IPv{args.ip_version} filter: {len(rows)} rule(s) kept")
@@ -351,6 +352,7 @@ def write_pdf_files(report, config, args, out, host, rule_fields):
         write_hits_pdf,
         write_matrix_pdf,
         write_nat_pdf,
+        write_rule_list_pdf,
         write_summary_pdf,
     )
 
@@ -368,6 +370,7 @@ def write_pdf_files(report, config, args, out, host, rule_fields):
 
         parts = [
             ("Summary", write_summary_pdf(report, os.path.join(work, "summary.pdf"))),
+            ("Rule list", write_rule_list_pdf(report, os.path.join(work, "rule_list.pdf"))),
             ("Changes", write_changes_pdf(report, os.path.join(work, "changes.pdf"))),
             ("Audit", write_audit_pdf(report, os.path.join(work, "audit.pdf"))),
             ("Accepted risks", write_accepted_pdf(report, os.path.join(work, "accepted.pdf"))),
@@ -389,6 +392,8 @@ def write_pdf_files(report, config, args, out, host, rule_fields):
             write_csv(os.path.join(out, f"{host}_{name}_flows.csv"), rule_fields, group)
             iface_parts = [("Summary", write_summary_pdf(
                 report, os.path.join(work, f"summary_{name}.pdf"), rows=group, interface=iface))]
+            iface_parts.append(("Rule list", write_rule_list_pdf(
+                report, os.path.join(work, f"rule_list_{name}.pdf"), rows=group, interface=iface)))
             if view in ("all", "zones"):
                 iface_parts.append(_zone_part(generator, group, os.path.join(work, f"zones_{name}"),
                                               f"ZONES : {config.gateway_name} / {iface}"))
@@ -459,7 +464,7 @@ def run_compare(args):
         config = Config(gateway_name_override=name or Path(path).stem,
                         gateway_type_override=gateway_type, output_base=args.output_dir)
         _apply_maps(maps)  # Rows of each side are built with its own aliases.
-        rows = build_rule_rows(filter_by_interfaces(entries, parse_interfaces(args)), config)
+        rows = build_rule_rows(filter_by_interfaces(entries, parse_interfaces(args)), config, numbering=entries)
         rows = filter_by_ip_version(rows, getattr(args, "ip_version", None))
         nat_rows = [] if args.no_nat else [nat_entry_to_row(e, config.any_value) for e in nat_entries]
         sides.append({"path": path, "name": config.gateway_name, "type": gateway_type, "rows": rows,

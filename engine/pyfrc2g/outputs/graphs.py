@@ -140,10 +140,11 @@ class GraphGenerator:
             destination_fmt = format_alias_label(destination, _clean_label(destination))
             port_fmt = format_alias_label(ports, ports)
 
+            rule_label = f"Rule #{rule_number}" if rule_number else "Automatic rule"
             if comment:
-                destination_fields = [f"Rule #{rule_number}", destination_fmt, comment]
+                destination_fields = [rule_label, destination_fmt, comment]
             else:
-                destination_fields = [f"Rule #{rule_number}", "VLAN", destination_fmt]
+                destination_fields = [rule_label, "VLAN", destination_fmt]
             if disabled:
                 destination_fields.append(DISABLED_LABEL)
 

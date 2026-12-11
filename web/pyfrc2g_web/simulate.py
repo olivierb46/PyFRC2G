@@ -83,7 +83,7 @@ def _insert(rows, row, position):
                  (group[-1] + 1) if group else len(rows))
     for i in group:
         if int(rows[i].get("RULE ORDER") or 0) >= at:
-            rows[i]["RULE ORDER"] = str(int(rows[i]["RULE ORDER"]) + 1)
+            rows[i]["RULE ORDER"] = str(int(rows[i]["RULE ORDER"] or 0) + 1)
     row["RULE ORDER"] = str(at)
     rows.insert(index, row)
     return at
