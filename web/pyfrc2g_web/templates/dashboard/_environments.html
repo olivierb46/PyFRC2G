@@ -1,0 +1,7 @@
+{% from "macros.html" import csrf, level_badge, runs_table %}
+{% if by_environment %}
+<div class="section"><h2>By environment</h2>
+<div class="table-wrap"><table><thead><tr><th>Environment</th><th class="num">Firewalls</th><th class="num">Rules</th><th class="num">Findings</th><th class="num">Critical</th><th class="num">Average score</th><th class="num">Worst score</th></tr></thead><tbody>
+{% for e in by_environment %}<tr><td><a href="{{ url_for('main.dashboard', env=e.name if e.name != 'not set' else None, site=site or None, tag=tag or None) }}"><b>{{ e.name }}</b></a></td><td class="num">{{ e.firewalls }}</td><td class="num">{{ e.rules }}</td><td class="num">{{ e.findings }}</td><td class="num">{% if e.critical %}<span class="badge CRITICAL">{{ e.critical }}</span>{% else %}0{% endif %}</td><td class="num">{{ e.average if e.average is not none else "—" }}</td><td class="num">{{ e.worst if e.worst is not none else "—" }}</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endif %}

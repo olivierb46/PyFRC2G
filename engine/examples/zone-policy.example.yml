@@ -1,0 +1,13 @@
+# Target zone policy (pyfrc2g --zone-policy zone-policy.example.yml)
+# Which services may go from one zone to another. A pass rule that allows more than this is a ZONE_POLICY finding:
+# HIGH when it allows everything (or anything where "none" is wanted), MEDIUM for a service outside the list.
+# Zones are named as in the zone matrix (the interface description: LAN, DMZ, GUEST, Internet, Firewall...).
+zone_policy:
+  default: ignore        # ignore: a pair that is not listed is not checked. deny: it must allow nothing.
+  flows:
+    - {from: GUEST, to: LAN, allow: none}
+    - {from: DMZ, to: LAN, allow: [dns, 8443/tcp]}
+    - {from: LAN, to: DMZ, allow: [https, ssh, dns]}
+    - {from: LAN, to: Internet, allow: any}
+    - {from: "*", to: Firewall, allow: [ssh, icmp]}   # "*" = every zone
+  # Services: http, https, ssh, rdp, dns, smtp, ntp, ... a port ("53"), "443/tcp", "8000-8100/tcp", icmp, any, none.

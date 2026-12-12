@@ -119,6 +119,10 @@
   <div class="grid cols-2">
     <div><label for="view">Graphs in the PDF report</label>
       {{ choice("view", [("all", "Rules and zones"), ("rules", "Rules (flows per rule)"), ("zones", "Zones (network view)")], o.view or "all") }}
+      <label for="pdf_profile" class="mt">Content of the PDF</label>
+      {{ choice("pdf_profile", [("full", "Full (with the graphs)"), ("audit", "Audit (no graphs: summary, rule list, changes, findings, matrix)"), ("summary", "Summary (summary, rule list, findings)")], o.pdf_profile or "full") }}
+      <label for="rule_numbering" class="mt">Rule numbers</label>
+      {{ choice("rule_numbering", [("auto", "Like the firewall (automatic)"), ("interface", "Per interface"), ("global", "One list for the whole firewall")], o.rule_numbering or "auto") }}
       <label class="check mt"><input type="checkbox" name="raster" value="1" {{ 'checked' if o.raster }}> PNG graphs on A4 pages (lighter PDF for very large rule sets)</label>
       <label class="check"><input type="checkbox" name="excel" value="1" {{ 'checked' if not fw or o.excel }}> Excel workbook</label>
       <label class="check"><input type="checkbox" name="svg" value="1" {{ 'checked' if not fw or o.svg }}> Interactive graphs in the application (Graphs tab)</label>

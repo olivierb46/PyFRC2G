@@ -1,0 +1,8 @@
+{% from "macros.html" import csrf, level_badge, runs_table %}
+<div class="grid cols-4">
+  <div class="card kpi"><span class="label">Firewalls analysed</span><span class="value">{{ kpis.gateways }}</span></div>
+  <div class="card kpi"><span class="label">Rules</span><span class="value">{{ kpis.rules }}</span></div>
+  <div class="card kpi {{ 'bad' if kpis.critical }}"><span class="label">Critical findings</span><span class="value">{{ kpis.critical }}</span></div>
+  <div class="card kpi"><span class="label">Average risk score</span><span class="value">{{ kpis.average if kpis.average is not none else "—" }}</span></div>
+</div>
+

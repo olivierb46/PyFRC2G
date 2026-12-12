@@ -170,7 +170,7 @@ def firewall(firewall_id=None):
                            zones.known(db(), [gateway]) if gateway else {})
     return render_template("admin/firewall_form.html", fw=_firewall_view(existing), types=FIREWALL_TYPES,
                            test=test, settings=settings, zone_rows=zone_rows,
-                           inherited=fwopts.zone_levels(None, settings))
+                           inherited=zones.inherited(settings, zone_rows))
 
 
 @bp.route("/firewalls/<int:firewall_id>/delete", methods=["POST"])
@@ -246,6 +246,7 @@ def settings():
             "automatic_rules": form.get("automatic_rules") == "1",
             "change_windows": form.get("change_windows", "").strip()[:1000],
             "zone_levels": fwopts.zone_levels_text(form),
+            "zone_policy": form.get("zone_policy", "").strip()[:20000],
             "org_name": form.get("org_name", "").strip()[:60],
         }
         upload = request.files.get("org_logo")
@@ -263,6 +264,13 @@ def settings():
             parse_lines(new["zone_levels"])
         except ZoneError as e:
             errors.append(f"Trust zones: {e}")
+        if new["zone_policy"]:
+            from pyfrc2g.analysis.zonepolicy import ZonePolicyError, parse_zone_policy
+
+            try:
+                parse_zone_policy(new["zone_policy"])
+            except ZonePolicyError as e:
+                errors.append(f"Target zone policy: {e}")
         try:
             from pyfrc2g_web import windows
 

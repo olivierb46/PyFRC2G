@@ -17,14 +17,22 @@
 </div>
 <div class="card section">
   <h2>Alert thresholds</h2>
-  <form method="post" class="inline-row">{{ csrf() }}<input type="hidden" name="action" value="thresholds">
-    <label for="notify_drift">Risk rise (points)</label>
-    <input type="number" class="w-xs" id="notify_drift" name="notify_drift" min="0" max="100" value="{{ drift }}">
-    <label for="notify_stale_hours">Analysis too old (hours)</label>
-    <input type="number" class="w-xs" id="notify_stale_hours" name="notify_stale_hours" min="0" max="8760" value="{{ stale }}">
-    <button class="btn small">Save</button>
+  <p class="muted small thr-intro">Set a value to 0 to switch the alert off.</p>
+  <form method="post">{{ csrf() }}<input type="hidden" name="action" value="thresholds">
+    <div class="thr-grid">
+      <div class="thr">
+        <label for="notify_drift">Risk rise</label>
+        <div class="thr-field"><input type="number" id="notify_drift" name="notify_drift" min="0" max="100" value="{{ drift }}"><span class="thr-unit">points</span></div>
+        <div class="help">A new analysis whose score rises by at least that many points raises <i>Risk score rise</i>.</div>
+      </div>
+      <div class="thr">
+        <label for="notify_stale_hours">Analysis too old</label>
+        <div class="thr-field"><input type="number" id="notify_stale_hours" name="notify_stale_hours" min="0" max="8760" value="{{ stale }}"><span class="thr-unit">hours</span></div>
+        <div class="help">An API firewall not analysed for that long raises <i>Analysis too old</i>, once.</div>
+      </div>
+    </div>
+    <div class="form-actions"><button class="btn">Save thresholds</button></div>
   </form>
-  <div class="help">A new analysis whose score rises by at least that many points raises <i>Risk score rise</i>; an API firewall not analysed for that many hours raises <i>Analysis too old</i>, once. 0 = never.</div>
 </div>
 
 <div class="card section">

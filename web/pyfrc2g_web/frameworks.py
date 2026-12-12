@@ -17,13 +17,18 @@ A check is an engine check name, or POLICY:<id> for a rule of the compliance pol
 import fnmatch
 import re
 
-KNOWN_CHECKS = ("ANY_ANY", "WAN_EXPOSED", "ZONE_TRUST", "SHADOWED", "REDUNDANT", "PARTIAL_OVERLAP", "DISABLED",
+KNOWN_CHECKS = ("ANY_ANY", "WAN_EXPOSED", "ZONE_TRUST", "ZONE_POLICY", "NAT_NO_RULE", "NAT_BLOCKED", "FILTER_NO_NAT",
+                "SHADOWED", "REDUNDANT", "PARTIAL_OVERLAP", "DISABLED",
                 "NO_DESCRIPTION", "UNUSED", "NO_RECENT_TRAFFIC")
 # What each check says, to help choosing the checks of a control (the editor of the frameworks).
 CHECK_HELP = {
     "ANY_ANY": "pass rule from any source to any destination",
     "WAN_EXPOSED": "administration or sensitive ports open to the Internet",
     "ZONE_TRUST": "traffic allowed towards a more trusted zone",
+    "ZONE_POLICY": "a rule allows more between two zones than the target zone policy",
+    "NAT_NO_RULE": "port forward that no pass rule lets through",
+    "NAT_BLOCKED": "port forward whose traffic a block rule stops",
+    "FILTER_NO_NAT": "pass rule from the Internet to a private address with no port forward",
     "SHADOWED": "rule never reached",
     "REDUNDANT": "rule already covered by an earlier one",
     "PARTIAL_OVERLAP": "part of the traffic decided earlier by another rule",
@@ -37,7 +42,7 @@ _CHECK = re.compile(r"^[A-Z][A-Z0-9_]*$|^POLICY:[\w.*-]{1,64}$")
 _NAME = re.compile(r"^[\w][\w .:()/+-]{0,59}$", re.UNICODE)
 
 HYGIENE = ("SHADOWED", "REDUNDANT", "PARTIAL_OVERLAP", "DISABLED", "UNUSED", "NO_RECENT_TRAFFIC")
-EXPOSURE = ("ANY_ANY", "WAN_EXPOSED", "ZONE_TRUST")
+EXPOSURE = ("ANY_ANY", "WAN_EXPOSED", "ZONE_TRUST", "ZONE_POLICY", "FILTER_NO_NAT")
 
 # framework -> [(control id, title, checks)]
 FRAMEWORKS = {

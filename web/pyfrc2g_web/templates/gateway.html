@@ -146,6 +146,10 @@
     <div class="actions"><a class="btn small" href="{{ url_for('main.artifact', name=gw.name, analysis_id=analysis.id, filename=item.name) }}" target="_blank" rel="noopener">Open</a>
     <a class="btn small secondary" href="{{ url_for('main.artifact', name=gw.name, analysis_id=analysis.id, filename=item.name, download=1) }}">Download</a></div></div>{% endfor %}
 </div>
+<div class="card section"><h3>Findings for other tools</h3>
+  <p class="muted small">The audit findings of the latest analysis in standard formats: SARIF 2.1.0 (CI, DefectDojo, GitHub / GitLab security tabs) and OSCAL assessment results (GRC tools). Accepted risks are left out. Also on the API: <span class="mono">/api/v1/firewalls/{{ gw.name }}/findings.sarif</span>.</p>
+  <div class="actions"><a class="btn small secondary" href="{{ url_for('main.findings_export', name=gw.name, fmt='sarif') }}">Download SARIF</a>
+  <a class="btn small secondary" href="{{ url_for('main.findings_export', name=gw.name, fmt='oscal') }}">Download OSCAL</a></div></div>
 <div class="grid cols-2 section">
   <div class="card"><h3>PDF per interface</h3>{% if artifacts.interfaces %}<ul class="list-plain">{% for item in artifacts.interfaces %}<li><a href="{{ url_for('main.artifact', name=gw.name, analysis_id=analysis.id, filename=item.name) }}" target="_blank" rel="noopener">{{ item.label }}</a> <span class="muted small">{{ (item.size / 1024)|round(1) }} KB</span></li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}</div>
   <div class="card"><h3>CSV files</h3><ul class="list-plain">{% for item in artifacts.csv %}<li><a href="{{ url_for('main.artifact', name=gw.name, analysis_id=analysis.id, filename=item.name, download=1) }}">{{ item.name }}</a> <span class="muted small">{{ (item.size / 1024)|round(1) }} KB</span></li>{% endfor %}</ul></div>

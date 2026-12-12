@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block title %}Periodic reviews{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Periodic reviews</h1>
+<div class="sub">Plan the reviews that must happen again and again ("review the DMZ rules every 90 days"): an owner, a due date, and a reminder in the inbox before it is late. Marking a review done plans the next one.</div></div></div>
+
+<div class="card"><div class="stat-row">
+  <span><b>{{ counts.overdue }}</b> overdue</span><span><b>{{ counts.soon }}</b> due within 14 days</span>
+  <span><b>{{ counts.ok }}</b> on time</span>{% if counts.paused %}<span><b>{{ counts.paused }}</b> paused</span>{% endif %}
+</div></div>
+
+{% if can('analyse') %}
+<details class="card section" {{ 'open' if not plans }}><summary><b>Plan a review</b></summary>
+<form method="post">{{ csrf() }}<input type="hidden" name="action" value="create">
+  <div class="grid cols-3">
+    <div><label for="r-title">Title</label><input type="text" id="r-title" name="title" maxlength="120" required placeholder="Review the DMZ rules"></div>
+    <div><label for="r-fw">Firewall</label><select id="r-fw" name="firewall"><option value="">All firewalls</option>{% for n in firewalls %}<option>{{ n }}</option>{% endfor %}</select></div>
+    <div><label for="r-scope">Zone <span class="muted">(optional)</span></label><input type="text" id="r-scope" name="scope" maxlength="64" placeholder="DMZ"></div>
+    <div><label for="r-owner">Owner</label><input type="text" id="r-owner" name="owner" maxlength="64" list="people" placeholder="who does it"></div>
+    <div><label for="r-per">Every</label><select id="r-per" name="period">{% for days, label in periods %}<option value="{{ days }}" {{ 'selected' if days == 90 }}>{{ label }}</option>{% endfor %}</select></div>
+    <div><label for="r-due">First review <span class="muted">(empty = in one period)</span></label><input type="date" id="r-due" name="next_due"></div>
+  </div>
+  <label for="r-note">Note</label><input type="text" id="r-note" name="note" maxlength="500" placeholder="what to look at">
+  <datalist id="people">{% for p in people %}<option value="{{ p }}">{% endfor %}</datalist>
+  <div class="form-actions"><button class="btn">Plan</button></div>
+</form></details>
+{% endif %}
+
+{% if plans %}
+<div class="table-wrap section"><table><thead><tr><th>Review</th><th>Firewall</th><th>Owner</th><th>Next review</th><th>Last done</th>{% if can('analyse') %}<th></th>{% endif %}</tr></thead><tbody>
+{% for p in plans %}<tr>
+<td><b>{{ p.title }}</b>{% if p.scope %} <span class="muted">· {{ p.scope }}</span>{% endif %}<div class="small muted">every {{ p.period_days }} days{% if p.note %} · {{ p.note }}{% endif %}</div></td>
+<td>{% if p.gateway %}<a href="{{ url_for('main.gateway', name=p.gateway) }}">{{ p.gateway }}</a>{% else %}all{% endif %}</td>
+<td>{{ p.owner or '-' }}</td>
+<td class="nowrap">{{ p.next_due }} {% if p.state == 'overdue' %}<span class="badge HIGH">{{ -p.left }} d late</span>{% elif p.state == 'soon' %}<span class="badge MEDIUM">in {{ p.left }} d</span>{% elif p.state == 'paused' %}<span class="badge">paused</span>{% endif %}</td>
+<td class="small muted">{{ p.last_done or 'never' }}{% if p.last_by %} by {{ p.last_by }}{% endif %}</td>
+{% if can('analyse') %}<td><div class="inline-row"><form class="inline-row" method="post">{{ csrf() }}<input type="hidden" name="id" value="{{ p.id }}">
+  <input type="text" name="note" maxlength="500" placeholder="note" aria-label="Note" class="w-sm">
+  <button class="btn small" name="action" value="done">Done</button>
+  <button class="btn small secondary" name="action" value="pause">{{ 'Resume' if not p.enabled else 'Pause' }}</button></form>
+  <form class="inline" method="post" data-confirm="Delete this review plan?">{{ csrf() }}<input type="hidden" name="id" value="{{ p.id }}"><input type="hidden" name="action" value="delete"><button class="btn small danger">Delete</button></form></div></td>{% endif %}
+</tr>{% endfor %}</tbody></table></div>
+{% else %}<div class="card empty section">No review planned yet.</div>{% endif %}
+{% endblock %}

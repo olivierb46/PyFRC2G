@@ -185,7 +185,7 @@ def process_firewall(loaded, args, from_backup):
                      "--no-automatic-rules to leave them out)")
 
     logging.info(f"Retrieved {len(entries)} rules from {config.gateway_type} ({config.gateway_name})")
-    rows = build_rule_rows(entries, config, numbering=all_entries)
+    rows = build_rule_rows(entries, config, numbering=all_entries, scope=getattr(args, "rule_numbering", "auto"))
     if getattr(args, "ip_version", None):
         rows = filter_by_ip_version(rows, args.ip_version)
         logging.info(f"IPv{args.ip_version} filter: {len(rows)} rule(s) kept")
@@ -272,6 +272,19 @@ def analyse(config, rows, nat_rows, info, args, hits=None, global_csv=None):
             violations = trust_findings(matrix, zones, config.gateway_name, utils.API_INTERFACE_MAP)
             logging.info(f"Trust zones: {len(violations)} finding(s)")
             findings += violations
+    if nat_rows:  # NAT and filter rules that do not match (analysis/natcheck.py).
+        from pyfrc2g.analysis.natcheck import nat_findings
+
+        mismatches = nat_findings(nat_rows, rows, config.gateway_name, config.gateway_type)
+        logging.info(f"NAT / filter consistency: {len(mismatches)} finding(s)")
+        findings += mismatches
+    zone_policy = getattr(args, "zone_policy", None)
+    if zone_policy:  # Target zone policy: the services allowed from a zone to another (analysis/zonepolicy.py).
+        from pyfrc2g.analysis.zonepolicy import policy_findings
+
+        drifts = policy_findings(rows, config.gateway_type, zone_policy, config.gateway_name)
+        logging.info(f"Zone policy: {len(drifts)} finding(s)")
+        findings += drifts
     policies = getattr(args, "policies", None)
     if policies:
         violations = evaluate_policies(rows, policies)
@@ -357,14 +370,16 @@ def write_pdf_files(report, config, args, out, host, rule_fields):
     )
 
     view = getattr(args, "view", "all")
+    profile = getattr(args, "pdf_profile", "full")  # full | audit (no graphs) | summary (no graphs, no tables of data)
+    graphs = profile == "full"
     groups = {}
     for row in report.rules:
         groups.setdefault(interface_of(row), []).append(row)
 
-    generator = GraphGenerator(config, raster=getattr(args, "raster", False))
+    generator = GraphGenerator(config, raster=getattr(args, "raster", False)) if graphs else None
     with tempfile.TemporaryDirectory(prefix="pyfrc2g-") as work:
         rule_pages = {}
-        if view in ("all", "rules"):
+        if graphs and view in ("all", "rules"):
             for iface, group in groups.items():
                 rule_pages[iface] = generator.render_rule_graphs(group, os.path.join(work, "rules"))
 
@@ -374,11 +389,14 @@ def write_pdf_files(report, config, args, out, host, rule_fields):
             ("Changes", write_changes_pdf(report, os.path.join(work, "changes.pdf"))),
             ("Audit", write_audit_pdf(report, os.path.join(work, "audit.pdf"))),
             ("Accepted risks", write_accepted_pdf(report, os.path.join(work, "accepted.pdf"))),
-            ("Zone matrix", write_matrix_pdf(report, os.path.join(work, "matrix.pdf"))),
-            ("Rule usage", write_hits_pdf(report, os.path.join(work, "hits.pdf"))),
-            ("NAT", write_nat_pdf(report, os.path.join(work, "nat.pdf"))),
         ]
-        if view in ("all", "zones"):
+        if profile != "summary":
+            parts += [
+                ("Zone matrix", write_matrix_pdf(report, os.path.join(work, "matrix.pdf"))),
+                ("Rule usage", write_hits_pdf(report, os.path.join(work, "hits.pdf"))),
+                ("NAT", write_nat_pdf(report, os.path.join(work, "nat.pdf"))),
+            ]
+        if graphs and view in ("all", "zones"):
             parts.append(_zone_part(generator, report.rules, os.path.join(work, "zones"),
                                     f"ZONES : {config.gateway_name}"))
         for pages in rule_pages.values():
@@ -394,7 +412,7 @@ def write_pdf_files(report, config, args, out, host, rule_fields):
                 report, os.path.join(work, f"summary_{name}.pdf"), rows=group, interface=iface))]
             iface_parts.append(("Rule list", write_rule_list_pdf(
                 report, os.path.join(work, f"rule_list_{name}.pdf"), rows=group, interface=iface)))
-            if view in ("all", "zones"):
+            if graphs and view in ("all", "zones"):
                 iface_parts.append(_zone_part(generator, group, os.path.join(work, f"zones_{name}"),
                                               f"ZONES : {config.gateway_name} / {iface}"))
             iface_parts.extend(rule_pages.get(iface, []))
@@ -432,6 +450,13 @@ def generate_outputs(config, rows, nat_rows, report_info, args, ciso_client=None
         if xlsx:
             logging.info(f"✓ Excel workbook: {xlsx}")
 
+    if getattr(args, "sarif", False):
+        from pyfrc2g import __version__
+        from pyfrc2g.outputs.sarif import write_sarif_files
+
+        sarif, oscal = write_sarif_files(report, out, host, __version__)
+        logging.info(f"✓ SARIF: {sarif}; OSCAL: {oscal}")
+
     if ciso_client is not None and ciso_client.enabled:
         logging.info("Uploading PDF to CISO Assistant...")
         stats = ciso_client.upload_global_pdf(global_pdf)
@@ -464,7 +489,8 @@ def run_compare(args):
         config = Config(gateway_name_override=name or Path(path).stem,
                         gateway_type_override=gateway_type, output_base=args.output_dir)
         _apply_maps(maps)  # Rows of each side are built with its own aliases.
-        rows = build_rule_rows(filter_by_interfaces(entries, parse_interfaces(args)), config, numbering=entries)
+        rows = build_rule_rows(filter_by_interfaces(entries, parse_interfaces(args)), config, numbering=entries,
+                               scope=getattr(args, "rule_numbering", "auto"))
         rows = filter_by_ip_version(rows, getattr(args, "ip_version", None))
         nat_rows = [] if args.no_nat else [nat_entry_to_row(e, config.any_value) for e in nat_entries]
         sides.append({"path": path, "name": config.gateway_name, "type": gateway_type, "rows": rows,

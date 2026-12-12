@@ -47,6 +47,15 @@ def collect(db, gateways, runs, *, unrestricted, can_audit, can_approve, can_att
     if late_fixes:
         items.append(_item("high", len(late_fixes), "overdue fixes", "main.remediation_list"))
 
+    from pyfrc2g_web import reviewplans
+
+    due_reviews = [p for p in db.review_plans() if (not p["gateway"] or p["gateway"] in names)
+                   and reviewplans.status(p, today)[0] in ("overdue", "soon")]
+    if due_reviews:
+        late = sum(1 for p in due_reviews if reviewplans.status(p, today)[0] == "overdue")
+        items.append(_item("high" if late else "info", len(due_reviews), "periodic reviews due",
+                           "main.review_plans"))
+
     ended = {}
     for gw in gateways:
         count = sum(1 for note in db.rule_notes(gw["name"]).values()

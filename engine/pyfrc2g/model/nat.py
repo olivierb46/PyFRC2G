@@ -76,4 +76,5 @@ def nat_entry_to_row(entry, any_value="Any"):
         "COMMENT": str(_first(entry, "descr", "description") or ""),
         "DISABLED": "True" if _is_disabled(entry) else "False",
         "RULE ID": str(_first(entry, "uuid", "tracker", "associated-rule-id") or ""),
+        "_ASSOC": str(_first(entry, "associated_rule_id", "associated-rule-id", "filter_rule_association") or ""),
     }

@@ -20,7 +20,7 @@ import hashlib
 import secrets
 from datetime import date
 
-from flask import Blueprint, abort, current_app, g, jsonify, request
+from flask import Blueprint, Response, abort, current_app, g, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from pyfrc2g_web import access, security
@@ -149,6 +149,21 @@ def firewall(name):
                                                            "RULE", "DETAIL")}
                                   for f in (data.get("audit") or [])[:MAX_FINDINGS]]
     return jsonify(result)
+
+
+@bp.route("/firewalls/<name>/findings.<fmt>")
+@token_required()
+def findings_export(name, fmt):
+    """Findings of the latest analysis as SARIF 2.1.0 (sarif) or OSCAL assessment results (oscal)."""
+    from pyfrc2g_web import findingsexport
+    from pyfrc2g_web.routes import _latest_data
+
+    gw = _gateway(name)
+    data = _latest_data(gw)
+    if fmt not in findingsexport.FORMATS or data is None:
+        abort(404)
+    content, mime, _ = findingsexport.build(fmt, gw["name"], data)
+    return Response(content, mimetype=mime)
 
 
 @bp.route("/firewalls/<name>/analyses")

@@ -16,8 +16,8 @@
 <td class="nowrap">{% if o.schedule_mode == "manual" %}<span class="muted">manual</span>{% elif o.schedule_mode == "custom" %}every {{ o.schedule }}{% elif schedule %}every {{ schedule }} <span class="muted small">(global)</span>{% else %}<span class="muted">none</span>{% endif %}</td>
 <td>{% if gw %}<a href="{{ url_for('main.gateway', name=gw.name) }}">{{ gw.updated }}</a>{% else %}<span class="muted">never</span>{% endif %}</td>
 <td>{{ level_badge(gw.level if gw else None) }}</td>
-<td class="nowrap"><form class="inline" method="post" action="{{ url_for('main.analyse') }}">{{ csrf() }}<input type="hidden" name="firewall_id" value="{{ fw.id }}"><input type="hidden" name="force" value="1"><button class="btn small" {{ 'disabled' if not fw.enabled }}>Analyse</button></form>
-<a class="btn small secondary" href="{{ url_for('admin.firewall', firewall_id=fw.id) }}">Edit</a></td>
+<td class="nowrap"><div class="row-actions"><form class="inline" method="post" action="{{ url_for('main.analyse') }}">{{ csrf() }}<input type="hidden" name="firewall_id" value="{{ fw.id }}"><input type="hidden" name="force" value="1"><button class="btn small" {{ 'disabled' if not fw.enabled }}>Analyse</button></form>
+<a class="btn small secondary" href="{{ url_for('admin.firewall', firewall_id=fw.id) }}">Edit</a></div></td>
 </tr>{% endfor %}</tbody></table></div>
 {% else %}<div class="card empty"><h2>No API firewall yet</h2><p>Add a pfSense (REST API v2 package), OPNsense or nfSensei firewall to analyse it automatically.</p><a class="btn" href="{{ url_for('admin.firewall') }}">Add a firewall</a></div>{% endif %}
 {% endblock %}

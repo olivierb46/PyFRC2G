@@ -195,7 +195,7 @@ def apply_settings(settings):
     cfg.CISO_TOKEN = "<CISO_ASSISTANT_TOKEN>"
 
 
-def _args(work, extra=(), policy="", zones=None):
+def _args(work, extra=(), policy="", zones=None, zone_policy=""):
     """Engine arguments; policy: a YAML text or a list of YAML texts (their policies are added up);
     zones: {zone: trust level} (see pyfrc2g.analysis.zones)."""
     from pyfrc2g.analysis.policy import PolicyError, parse_policy
@@ -213,6 +213,14 @@ def _args(work, extra=(), policy="", zones=None):
                 raise JobError(f"invalid compliance policy: {e}") from e
     args.policies = policies or None
     args.zones = dict(zones) if zones else None
+    args.zone_policy = None
+    if (zone_policy or "").strip():
+        from pyfrc2g.analysis.zonepolicy import ZonePolicyError, parse_zone_policy
+
+        try:
+            args.zone_policy = parse_zone_policy(zone_policy)
+        except ZonePolicyError as e:
+            raise JobError(f"invalid target zone policy: {e}") from e
     return args
 
 
@@ -500,7 +508,8 @@ def _load_api_source(db, settings, source, work):
     extra = fwopts.arguments(opts, firewall["type"], settings)
     if source.get("force"):
         extra.append("--force")
-    args = _args(work, extra, fwopts.policy_texts(opts, settings), fwopts.zone_levels(opts, settings))
+    args = _args(work, extra, fwopts.policy_texts(opts, settings), fwopts.zone_levels(opts, settings),
+                 settings.get("zone_policy"))
     loaded, _ = load_job(target, args, from_backup=False)
     if loaded is None:
         raise JobError(f"{firewall['name']}: rules could not be retrieved (see the log)")
@@ -605,7 +614,8 @@ def _run_sources(state, run_id, sources, settings, prefetched, exit_code, gatewa
                     extra.append("--no-automatic-rules")
                 from pyfrc2g_web import fwopts
 
-                args = _args(work, extra, settings.get("policy"), fwopts.zone_levels(None, settings))
+                args = _args(work, extra, settings.get("policy"), fwopts.zone_levels(None, settings),
+                                 settings.get("zone_policy"))
                 name = source.get("name") or None
                 loaded = load_backup_file(path, args, gateway_name_override=name,
                                           default_name=base_name(upload["filename"]))
@@ -628,7 +638,7 @@ def _run_sources(state, run_id, sources, settings, prefetched, exit_code, gatewa
                     extra = ["--format", upload["format"],
                              *fwopts.arguments(opts, loaded[0].gateway_type, settings)]
                     args = _args(work, extra, fwopts.policy_texts(opts, settings),
-                                 fwopts.zone_levels(opts, settings))
+                                 fwopts.zone_levels(opts, settings), settings.get("zone_policy"))
                     loaded = load_backup_file(path, args, gateway_name_override=name,
                                               default_name=base_name(upload["filename"]),
                                               target=fwopts.backup_target(opts))
@@ -789,13 +799,14 @@ class Scheduler:
         if self.db.get_meta("risk_reminder_day") == today:
             return
         self.db.set_meta("risk_reminder_day", today)
-        from pyfrc2g_web import changereview, compliance, exceptions, remediation, review
+        from pyfrc2g_web import changereview, compliance, exceptions, remediation, review, reviewplans
 
         for name, task in (("accepted risk reminder", lambda: exceptions.remind(self.db, self.reminder_days)),
                            ("accepted risk expiry", lambda: exceptions.expire(self.db, self.runner)),
                            ("upload purge", self.db.prune_uploads),
                            ("review reminder", lambda: review.remind(self.db)),
                            ("remediation reminder", lambda: remediation.remind(self.db)),
+                           ("review plan reminder", lambda: reviewplans.remind(self.db)),
                            ("change validation reminder", lambda: changereview.remind(self.db)),
                            ("compliance history", lambda: (compliance.migrate_legacy(self.db),
                                                            compliance.snapshot(self.db)))):

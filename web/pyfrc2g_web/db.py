@@ -104,6 +104,10 @@ CREATE TABLE IF NOT EXISTS remediations (
     id INTEGER PRIMARY KEY, gateway TEXT NOT NULL, check_name TEXT NOT NULL, rule_key TEXT NOT NULL,
     severity TEXT, summary_enc BLOB, assignee TEXT, due TEXT, status TEXT NOT NULL DEFAULT 'open', note_enc BLOB,
     created TEXT, created_by TEXT, updated TEXT, fixed TEXT, UNIQUE (gateway, check_name, rule_key));
+CREATE TABLE IF NOT EXISTS review_plans (
+    id INTEGER PRIMARY KEY, gateway TEXT, scope TEXT, title_enc BLOB NOT NULL, owner TEXT, period_days INTEGER NOT NULL,
+    next_due TEXT NOT NULL, last_done TEXT, last_by TEXT, note_enc BLOB, enabled INTEGER NOT NULL DEFAULT 1,
+    created TEXT, created_by TEXT);
 """
 # users table of the first releases: role restricted to ('admin', 'viewer') by a CHECK constraint.
 USERS_V2 = ("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, "
@@ -174,6 +178,8 @@ DEFAULT_SETTINGS = {
     "custom_frameworks": "",
     # Trust level of each zone, lines "NAME = low|medium|high|critical" (see zones.py); a firewall can override.
     "zone_levels": "",
+    # Target zone policy (YAML, see pyfrc2g.analysis.zonepolicy): the services allowed from a zone to another.
+    "zone_policy": "",
     # Compliance frameworks (see compliance.py): the ones created or imported, the scope of each (name -> scope),
     # and the names switched off.
     "frameworks": [], "framework_scope": {}, "framework_disabled": [],
@@ -872,6 +878,52 @@ class Database:
             if status is not None:
                 c.execute("UPDATE remediations SET status=?, fixed=? WHERE id=?", (status, fixed, remediation_id))
             c.execute("UPDATE remediations SET updated=? WHERE id=?", (now(), remediation_id))
+
+    # ------------------------------------------------------------------ periodic review plans
+
+    def _review_plan(self, row):
+        item = dict(row)
+        blob, note = item.pop("title_enc"), item.pop("note_enc")
+        item["title"] = self.cipher.decrypt(blob).decode() if blob else ""
+        item["note"] = self.cipher.decrypt(note).decode() if note else ""
+        return item
+
+    def review_plans(self):
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM review_plans ORDER BY next_due, id").fetchall()
+        return [self._review_plan(r) for r in rows]
+
+    def review_plan(self, plan_id):
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM review_plans WHERE id=?", (plan_id,)).fetchone()
+        return self._review_plan(row) if row else None
+
+    def add_review_plan(self, gateway, scope, title, owner, period_days, next_due, note, username):
+        with self._conn() as c:
+            return c.execute(
+                "INSERT INTO review_plans (gateway, scope, title_enc, owner, period_days, next_due, note_enc, created, "
+                "created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (gateway or None, scope or None, self.cipher.encrypt(title), owner, period_days, next_due,
+                 self.cipher.encrypt(note) if note else None, now(), username)).lastrowid
+
+    def update_review_plan(self, plan_id, owner=None, period_days=None, next_due=None, enabled=None):
+        with self._conn() as c:
+            for column, value in (("owner", owner), ("period_days", period_days), ("next_due", next_due),
+                                  ("enabled", enabled)):
+                if value is not None:
+                    c.execute(f"UPDATE review_plans SET {column}=? WHERE id=?", (value, plan_id))  # noqa: S608
+
+    def complete_review_plan(self, plan_id, done, next_due, username, note=None):
+        with self._conn() as c:
+            c.execute("UPDATE review_plans SET last_done=?, last_by=?, next_due=? WHERE id=?",
+                      (done, username, next_due, plan_id))
+            if note is not None:
+                c.execute("UPDATE review_plans SET note_enc=? WHERE id=?",
+                          (self.cipher.encrypt(note) if note else None, plan_id))
+
+    def delete_review_plan(self, plan_id):
+        with self._conn() as c:
+            c.execute("DELETE FROM review_plans WHERE id=?", (plan_id,))
 
     # ------------------------------------------------------------------ API tokens
 

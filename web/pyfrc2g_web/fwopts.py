@@ -15,6 +15,8 @@ CHOICES = {
     "schedule_mode": ("global", "custom", "manual"),
     "ciso_auto": ("default", "always", "never"),
     "view": ("all", "rules", "zones"),
+    "pdf_profile": ("full", "audit", "summary"),
+    "rule_numbering": ("auto", "interface", "global"),
     "nfsensei_config": ("running", "candidate"),
     "environment": ("", "production", "pre-production", "staging", "lab"),
 }
@@ -25,7 +27,8 @@ DEFAULTS = {
     "policy_mode": "global", "policy": "",
     "schedule_mode": "global", "schedule": "", "retention": None,
     "ciso_evidence_id": "", "ciso_folder_id": "", "ciso_changes_evidence_id": "", "ciso_auto": "default",
-    "view": "all", "nfsensei_config": "running", "raster": False, "excel": True, "svg": True,
+    "view": "all", "pdf_profile": "full", "rule_numbering": "auto",
+    "nfsensei_config": "running", "raster": False, "excel": True, "svg": True,
     "description": "", "site": "", "owner": "", "tags": [], "environment": "",
     "zone_levels": "",  # Trust levels of the zones of this firewall, added to (and winning over) the global ones.
     "change_windows": "",  # Maintenance windows (see windows.py); empty = the global ones.
@@ -231,7 +234,7 @@ def meta(opts):
 
 def arguments(opts, firewall_type, settings):
     """Return the engine command line arguments for this firewall."""
-    args = ["--view", opts["view"]]
+    args = ["--view", opts["view"], "--pdf-profile", opts["pdf_profile"], "--rule-numbering", opts["rule_numbering"]]
     if opts["ip_version"]:
         args += ["--ip-version", opts["ip_version"]]
     if not opts["nat"]:
@@ -285,14 +288,22 @@ def zone_levels_text(form):
 
 def zone_levels(opts, settings):
     """{zone (lower case): trust level} of a firewall: the global lines, then its own (which win). opts may be None."""
-    from pyfrc2g.analysis.zones import ZoneError, parse_lines
+    import fnmatch
 
-    merged = {}
+    from pyfrc2g.analysis.zones import ZoneError, is_pattern, parse_lines
+
+    parsed = []
     for text in (settings.get("zone_levels"), (opts or {}).get("zone_levels")):
         try:
-            merged.update({name.lower(): level for name, level in parse_lines(text or "").items()})
+            parsed.append({name.lower(): level for name, level in parse_lines(text or "").items()})
         except ZoneError:
-            pass  # Validated when saved; an old invalid text counts as nothing.
+            parsed.append({})  # Validated when saved; an old invalid text counts as nothing.
+    merged, own = parsed
+    for pattern in [n for n in own if is_pattern(n)]:
+        # A pattern of the firewall's own settings wins over the names written in full in the global ones.
+        for name in [n for n in merged if not is_pattern(n) and fnmatch.fnmatchcase(n, pattern)]:
+            del merged[name]
+    merged.update(own)
     return merged
 
 

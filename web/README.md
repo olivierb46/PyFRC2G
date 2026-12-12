@@ -120,7 +120,7 @@ Commands of the application are run in the container, for example
 - **Reports**: scheduled e-mail reports also send the executive report and the compliance reports (PDF); the **name and logo of your organisation** head the PDF reports
 - **Inbox** (the bell): what waits for you, unread first; **Getting started** list for the administrators; **tables**: sort, choose the columns, CSV export of what is shown, pages
 - **Multi-select fields**: the fields that take several values (the scope of a compliance framework, the tags of a firewall, the firewalls of a user or of an alert channel) are chips with a search box over the sites, tags, environments and firewalls that exist (free entry allowed), instead of a text to write by hand
-- **Interface**: the menu is grouped (*Analysis*, *Governance*, then the administration groups, folded when not in use); a **Needs attention** list on the dashboard gathers what is waiting for a person (pending rule changes, accepted risks, overdue fixes, temporary rules, manual controls to attest, a failed analysis, stale API firewalls); **light / dark / automatic theme** (button under the menu, kept in the browser); a **menu for narrow screens** (phone, tablet); a skip link and visible keyboard focus
+- **Interface**: the menu is short: *Dashboard*, *Inbox*, then five task sections (*Firewalls*, *Findings*, *Compliance*, *Tools*, *Administration*), each with its pages as tabs above the content (tabs follow the user's role); a **Needs attention** list on the dashboard gathers what is waiting for a person (pending rule changes, accepted risks, overdue fixes, temporary rules, manual controls to attest, a failed analysis, stale API firewalls); **light / dark / automatic theme** (button under the menu, kept in the browser); a **menu for narrow screens** (phone, tablet); a skip link and visible keyboard focus
 - **Search**: one box (key `/`) over the pages of the application (Users, Compare...; only those the user may open), rules, NAT, findings, aliases and objects, accepted risks and remediation, limited to the firewalls the user may see
 - **Environments**: each firewall can be marked production, pre-production, staging or laboratory; the dashboard filters on it and shows the figures per environment
 - **Account review**: accounts idle for `PYFRC2G_INACTIVE_DAYS` days are flagged and can be disabled in one click (a disabled account cannot sign in nor use a token)
@@ -351,6 +351,13 @@ the key is typed by hand.
   findings (including the rules it shadows or makes redundant), those that go away, and the score before and after.
   It runs on the stored rules and their alias tables (analyse the firewall again once after the upgrade); the
   compliance policy, the traffic counters, NAT and routing are not part of it, and nothing is sent to the firewall.
+- **Simulate several changes** (same page, *Several changes at once*): upload or paste a change file (CSV with a header
+  `op,interface,action,source,destination,protocol,port,comment,position,order`, JSON or YAML; `op` is `add`,
+  `delete` or `disable`, the last two give the `order` of the rule) and see the audit **before and after** the whole
+  list (50 changes at most): the steps applied, the new findings, those that go away, the score before and after.
+- **Periodic reviews** (*Periodic reviews* page, Governance): plan "review the DMZ rules every 90 days" with an owner,
+  a firewall (or all) and an optional zone. *Done* plans the next one a period later; a daily `review due` event
+  (inbox, SIEM) and the *Needs attention* list warn when one is due within 14 days or late.
 - **Owners** (*Owners* page, CSV): for each owner, the firewalls, the rules owned and the rules to review, the findings
   to fix and overdue, those fixed, and the accepted risks (with those about to expire). Owners are the names typed in
   the firewall settings, the rule review and the assignments (case ignored); the rules nobody owns have their own line.
@@ -377,6 +384,20 @@ the key is typed by hand.
   (`[Name]` then `ID | Title | CHECK, CHECK` lines; a check is an engine check such as `ANY_ANY` or `POLICY:<id>`,
   `*` is a wildcard). All these pages only show the firewalls of the user scope.
 
+### Dashboard, zone policy and standard exports
+
+- **Dashboard per role**: each role starts with the blocks that fit it (administrator: everything; operator: key
+  figures, needs attention, firewalls, recent analyses; auditor: figures, needs attention, environments, firewalls,
+  charts; viewer: figures, environments, charts, firewalls). *Customize this dashboard*, at the bottom of the page,
+  chooses the blocks and their order for one user; *Back to the default* resets it.
+- **Target zone policy** (Administration > Settings): the services allowed from a zone to another (YAML, see
+  `examples/zone-policy.example.yml` of the engine). A rule that allows more is a `ZONE_POLICY` finding at the next
+  analysis; the rule simulation takes it into account.
+- **PDF content and rule numbers** (settings of a firewall, *Reports*): full PDF, `audit` or `summary` (no graphs), and
+  how the rule numbers count (like the firewall, per interface, or one list).
+- **SARIF and OSCAL** (*Reports & files* tab, and the API): the findings of the latest analysis for CI, DefectDojo,
+  GitHub / GitLab or a GRC tool.
+
 ### REST API and tokens
 
 Every user creates **API tokens** on *My account* (10 at most, with an expiry; the token is shown once and stored
@@ -392,6 +413,8 @@ curl -H "Authorization: Bearer $TOKEN" https://pyfrc2g.example.com/api/v1/firewa
 | `GET /api/v1/me`, `/firewalls`, `/firewalls/<name>` (score, findings), `/firewalls/<name>/analyses`, `/runs/<id>` | any |
 | `POST /api/v1/firewalls/<name>/analyse` (an API firewall) | operator, admin |
 | `POST /api/v1/uploads` (multipart `file`, optional `format`, `name`, `site`; for a user without firewall scope) | operator, admin |
+
+| `GET /api/v1/firewalls/<name>/findings.sarif`, `/findings.oscal` (findings of the latest analysis) | any |
 
 Answers are JSON (`{"error": "..."}` with the status code on failure); failed attempts are throttled per address.
 
@@ -488,6 +511,7 @@ the firewalls (*Verify TLS certificates*, with the internal CA if needed); consi
 
 | PyFRC2G-Web (`web/`) | PyFRC2G engine (`engine/`) |
 |----------------------|----------------------------|
+| 1.6.x | 2.6.0 or later |
 | 1.5.x | 2.5.0 or later |
 | 1.4.x | 2.4.0 or later |
 | 1.3.x | 2.3.0 or later |

@@ -1,0 +1,8 @@
+{% from "macros.html" import csrf, level_badge, runs_table %}
+{% if gateways|length > 1 %}
+<div class="grid cols-2 section">
+  <div class="card"><h3>Risk score by firewall</h3>{{ charts.bars(gateways|map_score) }}</div>
+  <div class="card"><h3>Critical findings by firewall</h3>{{ charts.bars(gateways|map_critical) }}</div>
+</div>
+{% endif %}
+

@@ -91,9 +91,11 @@ def write_xlsx_report(report, path, rule_fieldnames):
     summary.column_dimensions["A"].width = 30
     summary.column_dimensions["B"].width = 70
 
-    _xlsx_sheet(wb, "Rules", rule_fieldnames, report.rules,
+    rules, extra = _rules_with_findings(report)
+    _xlsx_sheet(wb, "Rules", list(rule_fieldnames) + extra, rules,
                 lambda r: ("#E2E3E5" if r.get("DISABLED") == "True"
                            else ACTION_COLORS.get((r.get("ACTION") or "").lower())))
+    _xlsx_interface_sheets(wb, list(rule_fieldnames) + extra, rules)
     _xlsx_sheet(wb, "Audit", AUDIT_FIELDNAMES, report.audit,
                 lambda r: SEVERITY_COLORS.get(r.get("SEVERITY")))
     if report.accepted:
@@ -111,6 +113,70 @@ def write_xlsx_report(report, path, rule_fieldnames):
                 lambda r: "#E2E3E5" if r.get("DISABLED") == "True" else None)
     wb.save(path)
     return path
+
+
+_RANK = {s: i for i, s in enumerate(SEVERITIES)}
+_RESERVED = {"summary", "rules", "audit", "accepted risks", "changes", "zone matrix", "rule usage", "nat"}
+
+
+def _rules_with_findings(report):
+    """Copies of the rules with the audit findings that concern each one: (rows, extra column names)."""
+    by_rule = {}
+    for f in report.audit:
+        by_rule.setdefault((f.get("GATEWAY"), str(f.get("RULE ORDER"))), []).append(f)
+    rows = []
+    for row in report.rules:
+        found = by_rule.get((row.get("GATEWAY"), str(row.get("RULE ORDER"))), []) if row.get("RULE ORDER") else []
+        new = dict(row)
+        new["WORST FINDING"] = min((f["SEVERITY"] for f in found), key=lambda x: _RANK.get(x, 99), default="")
+        new["FINDINGS"] = ", ".join(dict.fromkeys(f["CHECK"] for f in found))
+        rows.append(new)
+    return rows, ["WORST FINDING", "FINDINGS"]
+
+
+def _sheet_name(wb, prefix, name):
+    """A valid, unique sheet name (31 characters, none of []:*?/\\)."""
+    clean = "".join("_" if c in "[]:*?/\\" else c for c in f"{prefix}{name}")[:31] or prefix
+    # Sheet names are case-insensitive, and the fixed sheets are created after these ones.
+    taken = {n.lower() for n in wb.sheetnames} | _RESERVED
+    candidate, n = clean, 2
+    while candidate.lower() in taken:
+        candidate = f"{clean[:28]}_{n}"
+        n += 1
+    return candidate
+
+
+def _xlsx_interface_sheets(wb, fieldnames, rows):
+    """One sheet per interface (in the firewall's order), with conditional formatting instead of fixed colors."""
+    from openpyxl.formatting.rule import FormulaRule
+    from openpyxl.styles import PatternFill
+    from openpyxl.utils import get_column_letter
+
+    from pyfrc2g.model.rules import interface_of
+
+    groups = {}
+    for row in rows:
+        groups.setdefault(interface_of(row), []).append(row)
+    if len(groups) < 2:
+        return
+    col = {f: get_column_letter(i) for i, f in enumerate(fieldnames, start=1)}
+    fills = {name: PatternFill("solid", bgColor=color) for name, color in
+             (("block", "F8D7DA"), ("pass", "D4EDDA"), ("off", "E2E3E5"), ("CRITICAL", "F5C6CB"),
+              ("HIGH", "FFE0B2"), ("MEDIUM", "FFF3CD"), ("LOW", "E8F0FE"))}
+    for iface, group in groups.items():
+        ws = _xlsx_sheet(wb, _sheet_name(wb, "", iface), fieldnames, group)
+        last = len(group) + 1
+        area = f"A2:{get_column_letter(len(fieldnames))}{last}"
+        worst, action, disabled = col["WORST FINDING"], col["ACTION"], col["DISABLED"]
+        ws.conditional_formatting.add(area, FormulaRule(formula=[f'${disabled}2="True"'], fill=fills["off"],
+                                                         stopIfTrue=True))
+        for severity in SEVERITIES:
+            ws.conditional_formatting.add(f"{worst}2:{worst}{last}", FormulaRule(
+                formula=[f'${worst}2="{severity}"'], fill=fills[severity]))
+        ws.conditional_formatting.add(f"{action}2:{action}{last}", FormulaRule(
+            formula=[f'OR(LOWER(${action}2)="block",LOWER(${action}2)="reject")'], fill=fills["block"]))
+        ws.conditional_formatting.add(f"{action}2:{action}{last}", FormulaRule(
+            formula=[f'LOWER(${action}2)="pass"'], fill=fills["pass"]))
 
 
 def _xlsx_matrix(wb, matrix):

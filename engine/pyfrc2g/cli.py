@@ -142,6 +142,22 @@ def load_zones_file(args):
     return True
 
 
+def load_zone_policy_file(args):
+    """Load the target zone policy file into args.zone_policy. Returns False on error."""
+    from pyfrc2g.analysis.zonepolicy import ZonePolicyError, load_zone_policy
+
+    args.zone_policy = None
+    path = getattr(args, "zone_policy_file", None)
+    if not path:
+        return True
+    try:
+        args.zone_policy = load_zone_policy(path)
+    except (OSError, ZonePolicyError) as e:
+        logging.error(f"Cannot load zone policy {path}: {e}")
+        return False
+    return True
+
+
 def load_policies(args):
     """Load the compliance policy file into args.policies. Returns False on error."""
     from pyfrc2g import config as cfg
@@ -187,7 +203,7 @@ def run(args):
         print(err, file=sys.stderr)
         return 1
     if (not apply_settings(args) or not load_policies(args) or not load_exceptions_file(args)
-            or not load_zones_file(args)):
+            or not load_zones_file(args) or not load_zone_policy_file(args)):
         return 2
 
     from graphviz import ExecutableNotFound
@@ -278,6 +294,15 @@ def parse_args(argv=None):
                         help="Only rules that apply to IPv4 (4) or IPv6 (6)")
     parser.add_argument("--view", choices=("all", "rules", "zones"), default="all",
                         help="Graphs to include: rules (per-rule flows), zones (network view) or all")
+    parser.add_argument("--rule-numbering", choices=("auto", "interface", "global"), default="auto",
+                        help="How RULE ORDER counts: per interface, in one list for the whole firewall, or auto "
+                             "(like the firewall: one list for FortiGate, per interface for the others)")
+    parser.add_argument("--pdf-profile", choices=("full", "audit", "summary"), default="full",
+                        help="Content of the PDF: full (everything, with the graphs), audit (summary, rule list, "
+                             "changes, audit, matrix: no graphs) or summary (summary, rule list, findings)")
+    parser.add_argument("--sarif", action="store_true",
+                        help="Also write the findings as SARIF 2.1.0 (<host>_AUDIT.sarif) and OSCAL "
+                             "assessment results (<host>_OSCAL.json)")
     parser.add_argument("--raster", action="store_true",
                         help="Render graphs as PNG on A4 pages instead of vector PDF")
     parser.add_argument("--no-excel", action="store_true", help="Do not write the Excel workbook")
@@ -298,6 +323,9 @@ def parse_args(argv=None):
     audit.add_argument("--zones", metavar="FILE", dest="zones_file",
                        help="Trust zones file (YAML or JSON: zone: low | medium | high | critical): traffic towards a "
                             "more trusted zone becomes a ZONE_TRUST finding")
+    audit.add_argument("--zone-policy", metavar="FILE", dest="zone_policy_file",
+                       help="Target zone policy (YAML or JSON): the services allowed from a zone to another; "
+                            "what the rules allow beyond it becomes a ZONE_POLICY finding")
     audit.add_argument("--hits", metavar="FILE",
                        help="Rule hit counters: 'pfctl -vvsr' output file, or 'api' (pfSense REST API "
                             "command prompt); OPNsense counters are read from the API automatically")

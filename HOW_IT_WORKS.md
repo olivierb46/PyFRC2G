@@ -71,12 +71,16 @@ concerned (interface, order number, identifier, text) and a **detail** in plain 
 | `ANY_ANY` | MEDIUM | Same, but limited to one protocol or some ports |
 | `WAN_EXPOSED` | CRITICAL | Firewall administration exposed to the Internet (administration ports) |
 | `WAN_EXPOSED` | HIGH | Administration or sensitive ports open from the Internet, or all ports open |
-| `SHADOWED` | MEDIUM | Rule never reached: an earlier rule already decides the same traffic |
+| `SHADOWED` | MEDIUM | Rule never reached: an earlier rule already decides the same traffic (the finding names that rule and says whether to move or delete this one) |
 | `REDUNDANT` | LOW | Rule already covered by an earlier rule with the same action |
 | `PARTIAL_OVERLAP` | LOW | Part of the traffic is already decided by an earlier rule |
 | `DISABLED` | LOW | Disabled rule still present |
 | `NO_DESCRIPTION` | LOW | Rule without comment: its purpose cannot be audited |
 | `ZONE_TRUST` | LOW to CRITICAL | Traffic allowed from a zone to a more trusted one (trust zones, below) |
+| `ZONE_POLICY` | MEDIUM or HIGH | A rule allows more between two zones than the target zone policy (services allowed per pair of zones) |
+| `NAT_NO_RULE` | MEDIUM | A port forward that no pass rule lets through (the translated packet hits the default deny): the forward does not work |
+| `NAT_BLOCKED` | MEDIUM | A port forward whose translated traffic a block or reject rule stops first |
+| `FILTER_NO_NAT` | LOW | A pass rule from the Internet side to a private address with no port forward behind it (unless the address is routed publicly) |
 | `UNUSED` | MEDIUM | No packet ever matched the rule over N days of observation |
 | `NO_RECENT_TRAFFIC` | LOW | No new packet for N days |
 | `POLICY:<id>` | as set by the policy | Violation of a rule of your compliance policy |
@@ -107,7 +111,10 @@ Where: *Administration > Settings > Trust zones*, a table with one line per zone
 choose (for every firewall; a zone not analysed yet can be added by name), and the *Settings* of a firewall (its own
 levels, which win for the same zone; *global* keeps the global level); on the command line `--zones zones.yml`
 (see `engine/examples/zones.example.yml`). The name is the one shown in the reports (the description of the
-interface); the interface id (`opt1`) works too in a file. **A zone without a level is ignored**: nothing is assumed, and the
+interface); the interface id (`opt1`) works too in a file. **When the firewalls do not name their interfaces the
+same way**, a name can be a pattern: `*DMZ*` covers `DMZ`, `OPT_DMZ` and `DMZ Lyon` (`*` = any text, `?` = one character,
+case ignored); a name written in full wins over a pattern, and a longer pattern over a shorter one. A zone that means
+something else on one firewall gets its own level in the *Settings* of that firewall. **A zone without a level is ignored**: nothing is assumed, and the
 scores do not change until levels are set.
 
 The check **`ZONE_TRUST`** then looks at the zone matrix (section 8), which already accounts for the rules that

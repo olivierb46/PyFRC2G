@@ -6,7 +6,7 @@ has never opened it starts with nothing unread. Only for users who see every fir
 """
 
 ACTIONS = ("changes to validate", "changes waiting for validation", "temporary rules expired",
-           "accepted risk expiring", "accepted risk expired", "rules to review", "remediation overdue",
+           "accepted risk expiring", "accepted risk expired", "rules to review", "remediation overdue", "review due",
            "change outside window", "risk proposed", "risk renewal proposed", "baseline proposed",
            "suppression rule proposed", "risk rejected", "changes rejected", "report failed", "notification failed")
 
@@ -18,6 +18,7 @@ TARGETS = {
     "risk proposed": ("admin.exceptions", "audit"), "risk renewal proposed": ("admin.exceptions", "audit"),
     "baseline proposed": ("admin.exceptions", "audit"), "suppression rule proposed": ("admin.exceptions", "audit"),
     "risk rejected": ("admin.exceptions", "audit"), "remediation overdue": ("main.remediation_list", None),
+    "review due": ("main.review_plans", None),
     "report failed": ("admin.notifications", "manage"), "notification failed": ("admin.notifications", "manage"),
     "temporary rules expired": ("main.dashboard", None), "rules to review": ("main.dashboard", None),
 }

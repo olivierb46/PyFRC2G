@@ -21,7 +21,10 @@ going beyond HIGH except all traffic open towards a critical zone (CRITICAL):
     all traffic open        HIGH                 HIGH               CRITICAL
     some services/hosts     MEDIUM               HIGH               HIGH
 
-Zones are named as in the reports ("DMZ", "LAN"; the interface id such as opt1 is accepted too). In a file
+Zones are named as in the reports ("DMZ", "LAN"; the interface id such as opt1 is accepted too). When the firewalls do
+not name their interfaces the same way, a name can be a pattern with "*" (any text) and "?" (one character), case
+ignored: "*DMZ*" covers "DMZ", "OPT_DMZ" and "DMZ Lyon". A name written in full wins over a pattern, and the longer
+pattern (the more specific) wins over the shorter. In a file
 (--zones zones.yml, or a "zones" entry of a firewall in config.py):
 
     zones:
@@ -31,6 +34,7 @@ Zones are named as in the reports ("DMZ", "LAN"; the interface id such as opt1 i
       SERVERS: critical
 """
 
+import fnmatch
 import json
 import re
 
@@ -40,7 +44,7 @@ RANK = {level: rank for rank, level in enumerate(LEVELS, 1)}
 SEVERITY = {("ALLOWED", "medium"): "MEDIUM", ("ALLOWED", "high"): "HIGH", ("ALLOWED", "critical"): "CRITICAL",
             ("PARTIAL", "medium"): "LOW", ("PARTIAL", "high"): "MEDIUM", ("PARTIAL", "critical"): "HIGH"}
 BUMPED = {"LOW": "MEDIUM", "MEDIUM": "HIGH"}  # One level higher for a low-trust source (HIGH and CRITICAL stay).
-_NAME = re.compile(r"^[\w][\w .:/+-]{0,63}$", re.UNICODE)
+_NAME = re.compile(r"^[\w*?][\w .:/+*?-]{0,63}$", re.UNICODE)
 MAX_ZONES = 100
 _SPECIAL = ("firewall", "internet")
 
@@ -116,12 +120,29 @@ def _cells(matrix):
         yield src, dst, value[0], value[1]
 
 
-def resolve_levels(zones, interface_map=None):
-    """{zone display name (lower case): level} from {zone name or interface id: level} and {id: display name}."""
-    levels = {str(name).lower(): level for name, level in (zones or {}).items()}
+def is_pattern(name):
+    return "*" in name or "?" in name
+
+
+def resolve_levels(zones, interface_map=None, names=None):
+    """
+    {zone display name (lower case): level} from {zone name, pattern or interface id: level} and {id: display name}.
+    `names` = the zone names of the firewall: a pattern ("*dmz*") gives its level to each name it matches, unless
+    that name has a level of its own (the longest pattern wins when several match).
+    """
+    levels = {str(name).lower(): level for name, level in (zones or {}).items() if not is_pattern(str(name))}
     for iface, label in (interface_map or {}).items():
         if str(iface).lower() in levels:
             levels.setdefault(str(label).lower(), levels[str(iface).lower()])
+    patterns = sorted(((str(n).lower(), lv) for n, lv in (zones or {}).items() if is_pattern(str(n))),
+                      key=lambda item: -len(item[0].replace("*", "").replace("?", "")))
+    for name in {str(n).lower() for n in names or ()}:
+        if name in levels:
+            continue
+        for pattern, level in patterns:
+            if fnmatch.fnmatchcase(name, pattern):
+                levels[name] = level
+                break
     return levels
 
 
@@ -132,8 +153,8 @@ def trust_findings(matrix, zones, gateway, interface_map=None):
     """
     if not matrix or not zones:
         return []
-    levels = resolve_levels(zones, interface_map)
     cells = list(_cells(matrix))
+    levels = resolve_levels(zones, interface_map, {n for src, dst, _, _ in cells for n in (src, dst)})
     wan = {src for src, dst, status, detail in cells if dst == "Internet" and status == "-" and not detail}
     findings = []
     for src, dst, status, detail in cells:

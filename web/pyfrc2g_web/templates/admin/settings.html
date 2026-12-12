@@ -35,7 +35,12 @@
 <div class="card section"><h2>Trust zones</h2>
   <p class="muted">How much each zone (interface) is trusted, <b>set before the analysis</b>: <b>low</b> (DMZ, guests, Wi-Fi), <b>medium</b>, <b>high</b> (internal LAN) or <b>critical</b> (servers, administration). Traffic that a rule lets go from a zone to a <b>more trusted</b> one becomes a <code>ZONE_TRUST</code> finding; coming from a low zone it counts one level higher. A zone left <i>not set</i> is ignored; the Internet side is covered by the WAN exposure check.</p>
   {{ zone_table(zone_rows) }}
-  <div class="help">The zones come from the analyses of your firewalls (pfSense, OPNsense, FortiGate, nfSensei); add one by name before its first analysis. A firewall can set its own levels in its settings. Saving applies the levels at once to the stored analyses.</div>
+  <div class="help">The zones come from the analyses of your firewalls (pfSense, OPNsense, FortiGate, nfSensei); add one by name before its first analysis. <b>Firewalls that name their interfaces differently:</b> write a pattern with <code>*</code> (any text) or <code>?</code> (one character), e.g. <code>*DMZ*</code> covers <code>DMZ</code>, <code>OPT_DMZ</code> and <code>DMZ Lyon</code>; a name written in full wins over a pattern. A zone that means something else on one firewall (a <code>LAN</code> that is a guest network) gets its own level in the settings of that firewall, which win over these. Saving applies the levels at once to the stored analyses.</div>
+</div>
+<div class="card section"><h2>Target zone policy</h2>
+  <p class="muted">Which services may go from one zone to another, as you want it. A rule that allows more than this becomes a <code>ZONE_POLICY</code> finding (all traffic or a service outside the list). Optional; it is applied by the next analysis.</p>
+  <textarea class="tall" id="zone_policy" name="zone_policy" spellcheck="false" placeholder="zone_policy:&#10;  default: ignore&#10;  flows:&#10;    - {from: GUEST, to: LAN, allow: none}&#10;    - {from: LAN, to: DMZ, allow: [https, 8443/tcp, dns]}&#10;    - {from: LAN, to: Internet, allow: any}">{{ s.zone_policy or '' }}</textarea>
+  <div class="help">Services: a name (http, https, ssh, rdp, dns, smtp, ntp...), <code>443/tcp</code>, <code>8000-8100/tcp</code>, <code>icmp</code>, <code>any</code> or <code>none</code>. <code>default: deny</code> makes every pair that is not listed forbidden; <code>"*"</code> stands for every zone. Zones are named as in the matrix.</div>
 </div>
 <details class="advanced section"><summary>Advanced options <span class="muted">maintenance windows and compliance policy: optional</span></summary>
 <div class="card section"><h2>Organisation</h2>

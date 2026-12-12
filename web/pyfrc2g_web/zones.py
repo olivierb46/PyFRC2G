@@ -7,9 +7,11 @@ Changing the levels does not need a new analysis to be seen: the findings are co
 stored with the latest analysis of each firewall (refresh), then the reports are regenerated in the background.
 """
 
+import fnmatch
+
 from pyfrc2g.analysis import risk
 from pyfrc2g.analysis.audit import sort_findings
-from pyfrc2g.analysis.zones import CHECK, trust_findings
+from pyfrc2g.analysis.zones import CHECK, is_pattern, trust_findings
 
 from pyfrc2g_web import exceptions, fwopts
 
@@ -54,8 +56,16 @@ def rows(text, detected):
     lines = [{"name": name, "level": by_name.get(name.lower(), ""), "firewalls": firewalls}
              for name, firewalls in detected.items()]
     seen = {name.lower() for name in detected}
-    lines += [{"name": name, "level": level, "firewalls": []} for name, level in configured.items()
-              if name.lower() not in seen]
+    for name, level in configured.items():
+        if name.lower() in seen:
+            continue
+        line = {"name": name, "level": level, "firewalls": [], "matches": []}
+        if is_pattern(name):  # A pattern: the zones it covers in the analyses.
+            for zone, firewalls in detected.items():
+                if fnmatch.fnmatchcase(zone.lower(), name.lower()) and zone.lower() not in by_name:
+                    line["matches"].append(zone)
+                    line["firewalls"] += [f for f in firewalls if f not in line["firewalls"]]
+        lines.append(line)
     return lines
 
 
@@ -92,3 +102,12 @@ def refresh(db, names=None):
         db.update_gateway_summary(gw["id"], exceptions.summary(data))
         done += 1
     return done
+
+
+def inherited(settings, zone_rows):
+    """The global levels as they apply to the zone lines of a firewall (a pattern covers the zones it matches)."""
+    from pyfrc2g.analysis.zones import resolve_levels
+
+    from pyfrc2g_web import fwopts
+
+    return resolve_levels(fwopts.zone_levels(None, settings), None, [r["name"] for r in zone_rows])

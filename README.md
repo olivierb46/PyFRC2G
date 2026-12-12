@@ -49,6 +49,12 @@ analysed on a schedule; a backup file is uploaded and kept as its own firewall.
 | [![Policy library](./img/web-policy-library.png)](./img/web-policy-library.png) | [![Objects](./img/web-cleanup-objects.png)](./img/web-cleanup-objects.png) |
 | **Inbox** | **Getting started and Needs attention** |
 | [![Inbox](./img/web-inbox.png)](./img/web-inbox.png) | [![Getting started](./img/web-getting-started.png)](./img/web-getting-started.png) |
+| **Periodic reviews: owner, due date, reminders** | **Simulation of a change file: before and after** |
+| [![Periodic reviews](./img/web-periodic-reviews.png)](./img/web-periodic-reviews.png) | [![Simulation of several changes](./img/web-simulate-changes.png)](./img/web-simulate-changes.png) |
+| **Audit: NAT / filter consistency, target zone policy** | **Target zone policy (Settings)** |
+| [![Audit with NAT and zone policy](./img/web-audit-nat.png)](./img/web-audit-nat.png) | [![Zone policy](./img/web-zone-policy.png)](./img/web-zone-policy.png) |
+| **Dashboard per role, customizable** | **Reports and files: SARIF and OSCAL** |
+| [![Customize the dashboard](./img/web-dashboard-customize.png)](./img/web-dashboard-customize.png) | [![Reports and files](./img/web-reports-files.png)](./img/web-reports-files.png) |
 | **Accounts and account review** | **Interactive HTML report** |
 | [![Users](./img/web-users-review.png)](./img/web-users-review.png) | [![HTML report](./img/html-report.png)](./img/html-report.png) |
 

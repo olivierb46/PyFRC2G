@@ -235,13 +235,31 @@ def dashboard():
                              can_audit=security.can("audit"), can_approve=security.can("approve_risk"),
                              can_attest=security.can("analyse"),
                              reminder_days=current_app.config.get("RISK_REMINDER_DAYS", 14))
-    from pyfrc2g_web import onboarding
+    from pyfrc2g_web import dashboardlayout, onboarding
 
-    return render_template("dashboard.html", gateways=gateways, runs=runs, kpis=kpis, next_run=next_run, todo=todo,
+    return render_template("dashboard.html", layout=dashboardlayout.layout(db(), g.user),
+                           widgets=dashboardlayout.widgets(db(), g.user), role=g.user["role"], can_customize=True,
+                           gateways=gateways, runs=runs, kpis=kpis, next_run=next_run, todo=todo,
                            steps=onboarding.visible(db()) if security.can("manage") else [],
                            schedule=db().settings().get("schedule"), sites=sites, tags=tags,
                            site=site, tag=tag, environments=environments, environment=request.args.get("env", ""),
                            by_environment=by_environment)
+
+
+@bp.route("/dashboard/layout", methods=["POST"])
+@login_required
+def dashboard_layout():
+    """Choose the blocks of the dashboard and their order (for this user only), or go back to the role default."""
+    from pyfrc2g_web import dashboardlayout
+
+    if request.form.get("reset"):
+        dashboardlayout.reset(db(), g.user["id"])
+        flash("Dashboard back to the default of your role.", "ok")
+    elif dashboardlayout.save(db(), g.user["id"], request.form):
+        flash("Dashboard saved.", "ok")
+    else:
+        flash("Keep at least one block.", "error")
+    return redirect(url_for("main.dashboard"))
 
 
 # ---------------------------------------------------------------------------
@@ -323,8 +341,10 @@ def gateway(name):
 
         from pyfrc2g_web import zones
 
+        matrix = analysis["data"].get("matrix") or {}
         zone_levels = resolve_levels(zones.gateway_levels(db(), gw),
-                                     ((analysis["data"].get("maps") or {}).get("interface_map")))
+                                     ((analysis["data"].get("maps") or {}).get("interface_map")),
+                                     list(matrix.get("sources") or []) + list(matrix.get("destinations") or []))
     return render_template("gateway.html", gw=gw, tab=tab, tabs=TABS, analyses=analyses, analysis=analysis,
                            zone_levels=zone_levels, rules_view=rules_view, rule_url=rule_url,
                            ciso=ciso_info,
@@ -574,9 +594,9 @@ def gateway_settings(name):
     from pyfrc2g_web import zones
 
     settings = db().settings()
-    return render_template("gateway_settings.html", gw=gw, o=old, settings=settings,
-                           zone_rows=zones.rows(old.get("zone_levels") or "", zones.known(db(), [gw])),
-                           inherited=fwopts.zone_levels(None, settings))
+    zone_rows = zones.rows(old.get("zone_levels") or "", zones.known(db(), [gw]))
+    return render_template("gateway_settings.html", gw=gw, o=old, settings=settings, zone_rows=zone_rows,
+                           inherited=zones.inherited(settings, zone_rows))
 
 
 @bp.route("/firewalls/<name>/delete", methods=["POST"])
@@ -917,6 +937,23 @@ def compare():
 # Export of the dashboard (Excel / PDF)
 # ---------------------------------------------------------------------------
 
+@bp.route("/firewalls/<name>/findings.<fmt>")
+@login_required
+def findings_export(name, fmt):
+    """The findings of the latest analysis as SARIF 2.1.0 (fmt "sarif") or OSCAL assessment results ("oscal")."""
+    from pyfrc2g_web import findingsexport
+
+    gw = _gateway_or_404(name)
+    data = _latest_data(gw)
+    if fmt not in findingsexport.FORMATS or data is None:
+        abort(404)
+    content, mime, filename = findingsexport.build(fmt, gw["name"], data)
+    db().add_event(g.user["username"], "export", f"{fmt} {gw['name']}")
+    response = Response(content, mimetype=mime)
+    response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
 @bp.route("/export.<fmt>")
 @login_required
 def export(fmt):
@@ -987,6 +1024,55 @@ def track_finding(name):
         flash(f"Finding assigned to {assignee}.", "ok")
         return redirect(url_for("main.remediation_list"))
     return redirect(url_for("main.gateway", name=name, tab="audit"))
+
+
+@bp.route("/reviews", methods=["GET", "POST"])
+@login_required
+def review_plans():
+    """Periodic reviews ("review the DMZ rules every 90 days"): owner, next due date, mark done."""
+    from datetime import date
+
+    from pyfrc2g_web import reviewplans
+
+    names = access.visible_names(db())
+    known = {gw["name"] for gw in db().gateways()}
+    if request.method == "POST":
+        if not security.can("analyse"):
+            abort(403)
+        action = request.form.get("action", "create")
+        if action == "create":
+            values, error = reviewplans.validate(request.form, names)
+            if error:
+                flash(error, "error")
+            else:
+                db().add_review_plan(values["gateway"], values["scope"], values["title"], values["owner"],
+                                     values["period"], values["next_due"], values["note"], g.user["username"])
+                db().add_event(g.user["username"], "review plan created", values["title"])
+                flash("Review planned.", "ok")
+        else:
+            plan = db().review_plan(request.form.get("id", type=int) or 0)
+            if plan is None or not reviewplans.visible(plan, names, known, access.is_restricted()):
+                abort(404)
+            if action == "done":
+                today = date.today()
+                db().complete_review_plan(plan["id"], today.isoformat(),
+                                          reviewplans.next_after(today, plan["period_days"]), g.user["username"],
+                                          request.form.get("note", "").strip()[:500])
+                db().add_event(g.user["username"], "review done", plan["title"])
+                flash("Review done: the next one is planned.", "ok")
+            elif action == "pause":
+                db().update_review_plan(plan["id"], enabled=0 if plan["enabled"] else 1)
+            elif action == "delete":
+                db().delete_review_plan(plan["id"])
+                db().add_event(g.user["username"], "review plan deleted", plan["title"])
+                flash("Review plan deleted.", "ok")
+        return redirect(url_for("main.review_plans"))
+    plans = [p for p in db().review_plans() if reviewplans.visible(p, names, known, access.is_restricted())]
+    for plan in plans:
+        plan["state"], plan["left"] = reviewplans.status(plan)
+    return render_template("review_plans.html", plans=plans, counts=reviewplans.stats(plans),
+                           periods=reviewplans.PERIODS, firewalls=sorted(names),
+                           people=sorted({u["username"] for u in db().users()}))
 
 
 @bp.route("/remediation", methods=["GET", "POST"])
@@ -1144,7 +1230,7 @@ def flows():
                            protocols=flow_search.PROTOCOLS)
 
 
-@bp.route("/simulate")
+@bp.route("/simulate", methods=["GET", "POST"])
 @login_required
 def simulate_rule():
     """What if this rule was added to a firewall? The audit of the stored rules, before and after."""
@@ -1158,7 +1244,20 @@ def simulate_rule():
     gw = next((x for x in gateways if x["name"] == form["firewall"]), None)
     data = _latest_data(gw) if gw else None
     choices = simulate.interfaces(data) if data else []
-    result, error = None, ""
+    result, error, batch = None, "", None
+    if request.method == "POST" and data:  # A file of changes (add / delete / disable rules), before and after.
+        upload = request.files.get("file")
+        text = (upload.read(200_001).decode("utf-8", "replace") if upload and upload.filename
+                else request.form.get("text", ""))
+        try:
+            batch = simulate.simulate_changes(data, db().settings(), simulate.parse_changes(text),
+                                              zones.gateway_levels(db(), gw))
+        except (simulate.SimulationError, flow_search.FlowError) as e:
+            error = str(e)
+        else:
+            db().add_event(g.user["username"], "changes simulated",
+                           f"{gw['name']}: {len(batch['steps'])} change(s), score {batch['score_before']} -> "
+                           f"{batch['score_after']}")
     if request.args.get("run") and data:
         position = int(form["position"]) if form["position"].isascii() and form["position"].isdigit() else None
         try:
@@ -1170,7 +1269,7 @@ def simulate_rule():
             db().add_event(g.user["username"], "rule simulated",
                            f"{gw['name']}: {form['action']} {form['source'][:40]} -> {form['destination'][:40]}")
     return render_template("simulate.html", gateways=gateways, form=form, gw=gw, choices=choices, result=result,
-                           error=error, protocols=flow_search.PROTOCOLS)
+                           batch=batch, error=error, protocols=flow_search.PROTOCOLS)
 
 
 @bp.route("/owners")

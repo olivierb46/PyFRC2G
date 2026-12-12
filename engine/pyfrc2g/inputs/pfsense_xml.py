@@ -286,6 +286,8 @@ def _parse_nat_rule(rule_elem):
         "descr": _get_child_text(rule_elem, "descr"),
         "disabled": _has_flag(rule_elem, "disabled"),
         "uuid": rule_elem.get("uuid") or None,
+        # "pass": the forward lets the traffic through itself (no filter rule needed); else the id of its filter rule.
+        "associated_rule_id": _get_child_text(rule_elem, "associated-rule-id") or None,
     }
 
 

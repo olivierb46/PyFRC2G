@@ -26,6 +26,8 @@ CATEGORIES = {
     "PARTIAL_OVERLAP": ("Partial overlap", "Part of the traffic is decided earlier by a rule with another action: "
                                              "review the order."),
     "DISABLED": ("Disabled rule", "Disabled but still in the configuration: remove it if no longer needed."),
+    "FILTER_NO_NAT": ("Rule without NAT", "Pass rule from the Internet to a private address with no port forward: "
+                                           "add the forward, or remove the rule."),
     "NO_DESCRIPTION": ("No description", "Document the purpose and the owner of the rule."),
 }
 FIELDS = ["CATEGORY", "CHECK", "SEVERITY", "GATEWAY", "RULE ORDER", "RULE", "ADVICE", "DETAIL"]

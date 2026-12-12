@@ -1,0 +1,4 @@
+{% from "macros.html" import csrf, level_badge, runs_table %}
+{% if todo %}<div class="section"><h2>Needs attention</h2>
+<ul class="attention">{% for t in todo %}<li class="{{ t.level }}"><span class="count">{{ t.count }}</span><span class="what">{{ t.label }}</span><a class="btn small secondary" href="{{ url_for(t.endpoint, **t.args) }}">Open</a></li>{% endfor %}</ul></div>
+{% elif gateways %}<div class="section"><p class="muted">✓ Nothing needs your attention.</p></div>{% endif %}

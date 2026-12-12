@@ -7,7 +7,7 @@
 {% macro zone_table(rows, inherited=None) %}
 <div class="table-wrap"><table class="zone-table"><thead><tr><th>Zone</th><th>Seen on</th><th>Trust level</th></tr></thead><tbody>
 {% for r in rows %}<tr><td><b>{{ r.name }}</b><input type="hidden" name="zone_name" value="{{ r.name }}"></td>
-<td class="muted small">{{ r.firewalls|join(", ") if r.firewalls else "not seen in an analysis" }}</td>
+<td class="muted small">{% if r.matches %}pattern, covers {{ r.matches|join(", ") }} ({{ r.firewalls|join(", ") }}){% elif r.name is has_wildcard %}pattern, covers no zone seen yet{% else %}{{ r.firewalls|join(", ") if r.firewalls else "not seen in an analysis" }}{% endif %}</td>
 <td><select name="zone_level" aria-label="Trust level of {{ r.name }}"><option value="">{% if inherited is not none %}global ({{ inherited.get(r.name|lower, "not set") }}){% else %}not set (ignored){% endif %}</option>{% for lv in ("low", "medium", "high", "critical") %}<option value="{{ lv }}" {{ "selected" if lv == r.level }}>{{ lv }}</option>{% endfor %}</select></td></tr>{% endfor %}
 <tr><td><input type="text" name="zone_new_name" maxlength="64" placeholder="another zone" aria-label="Name of a zone to add"></td><td class="muted small">a zone not analysed yet</td>
 <td><select name="zone_new_level" aria-label="Trust level of the zone to add"><option value="">choose</option>{% for lv in ("low", "medium", "high", "critical") %}<option value="{{ lv }}">{{ lv }}</option>{% endfor %}</select></td></tr>

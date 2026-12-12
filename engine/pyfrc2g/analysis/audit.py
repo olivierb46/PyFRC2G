@@ -23,7 +23,7 @@ and POLICY:<id> (analysis.policy).
 
 from pyfrc2g import utils
 from pyfrc2g.model import netmodel
-from pyfrc2g.model.rules import interface_names, is_true, rule_summary
+from pyfrc2g.model.rules import interface_names, is_true, native_id, rule_summary
 
 AUDIT_FIELDNAMES = ["SEVERITY", "CHECK", "GATEWAY", "RULE ORDER", "RULE ID", "RULE", "DETAIL"]
 SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
@@ -134,6 +134,18 @@ def _check_rule(row, config, wan_names):
     return findings
 
 
+def _who(rule):
+    """'rule #3 (pass, "web servers", id 1700000001)': a rule that can be found again in the firewall."""
+    comment = (rule.row.get("COMMENT") or "").strip()
+    parts = [rule.action]
+    if comment:
+        parts.append(f'"{comment[:40]}"')
+    native = native_id(rule.row)
+    if native and not native.startswith("("):
+        parts.append(f"id {native}")
+    return f"rule #{rule.order or 'auto'} ({', '.join(parts)})"
+
+
 def _check_shadowing(rows):
     """
     First-match analysis per interface (floating rules are excluded: last-match by default).
@@ -149,7 +161,7 @@ def _check_shadowing(rows):
         by_gateway.setdefault(rule.group, []).append(rule)
 
     for rules in by_gateway.values():
-        rules.sort(key=lambda r: r.order)
+        rules.sort(key=lambda r: r.seq)  # Firewall evaluation order (automatic rules have no number).
         for index, rule in enumerate(rules):
             if rule.automatic:
                 continue  # Automatic rules are only used as earlier rules (they do decide traffic).
@@ -165,12 +177,14 @@ def _check_shadowing(rows):
                     if earlier.action == rule.action:
                         findings.append(make_finding(
                             "LOW", "REDUNDANT", rule.row,
-                            f"Already covered by rule #{earlier.order} (same action)."))
+                            f"Already covered by {_who(earlier)}: same traffic, same action. "
+                            f"Fix: delete this rule."))
                     else:
                         findings.append(make_finding(
                             "MEDIUM", "SHADOWED", rule.row,
-                            f"Never reached: rule #{earlier.order} ({earlier.action}) "
-                            f"matches the same traffic first."))
+                            f"Never reached: {_who(earlier)} matches the same traffic first and decides it "
+                            f"({earlier.action}, not {rule.action}). Fix: if this rule is still wanted, move it "
+                            f"above rule #{earlier.order or 'auto'}; otherwise delete it."))
                     overlap = None
                     break
                 if (overlap is None and earlier.action != rule.action and not earlier.automatic
@@ -181,9 +195,10 @@ def _check_shadowing(rows):
                 if overlap is not None:
                     findings.append(make_finding(
                         "LOW", "PARTIAL_OVERLAP", rule.row,
-                        f"Part of this traffic is decided first by rule #{overlap.order} "
-                        f"({overlap.action}): {overlap.row.get('SOURCE')} -> "
-                        f"{overlap.row.get('DESTINATION')} [{overlap.row.get('PORT')}]."))
+                        f"Part of this traffic is decided first by {_who(overlap)}: "
+                        f"{overlap.row.get('SOURCE')} -> {overlap.row.get('DESTINATION')} "
+                        f"[{overlap.row.get('PORT')}]. Fix: check the order of the two rules; if this rule "
+                        f"should win, move it above rule #{overlap.order or 'auto'}."))
     return findings
 
 

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import badge %}
+{% from "macros.html" import badge, csrf %}
 {% block title %}Simulate a rule{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Simulate a rule</h1>
@@ -19,7 +19,33 @@
   <div class="form-actions"><button class="btn" name="run" value="1" {{ 'disabled' if not choices }}>Simulate</button></div>
   <div class="help">The audit of the engine is run on the stored rules with the rule inserted. The compliance policy and the traffic counters (unused rules) are not part of it, so the scores can differ from the one of the analysis: compare the two scores of the result, not with the dashboard. NAT and routing are not simulated.</div>
 </form>
+{% if gw %}
+<details class="card section" {{ 'open' if batch }}><summary><b>Several changes at once</b> <span class="muted small">(a change file: before and after)</span></summary>
+<form method="post" enctype="multipart/form-data" action="{{ url_for('main.simulate_rule', firewall=gw.name) }}">{{ csrf() }}
+  <div class="help">Upload or paste a list of changes: add, delete or disable rules, applied one after the other to the stored rules of <b>{{ gw.name }}</b>. CSV with a header line (<code>op,interface,action,source,destination,protocol,port,comment,position,order</code>; <code>op</code> is add, delete or disable; delete and disable give the <code>order</code> of the rule), JSON or YAML. 50 changes at most. Nothing is sent to the firewall.</div>
+  <div class="grid cols-2"><div><label for="s-file">File</label><input type="file" id="s-file" name="file" accept=".csv,.json,.yml,.yaml,.txt"></div>
+  <div><label for="s-text">or paste</label><textarea id="s-text" name="text" rows="5" maxlength="200000" placeholder="op,interface,action,source,destination,protocol,port,comment,position,order&#10;add,LAN,pass,10.0.0.0/24,any,tcp,443,web,1,&#10;delete,DMZ,,,,,,,,3"></textarea></div></div>
+  <div class="form-actions"><button class="btn">Simulate the changes</button></div>
+</form></details>
+{% endif %}
 {% if error %}<div class="flash error section">{{ error }}</div>{% endif %}
+{% if batch %}
+{% if batch.warning %}<div class="flash error section">{{ batch.warning }}</div>{% endif %}
+<div class="card section"><h2>Before and after: {{ gw.name }}</h2>
+  <div class="stat-row"><span><b>{{ batch.steps|length }}</b> change(s)</span>
+    <span>Risk score of the rule checks <b>{{ batch.score_before }}</b> → <b>{{ batch.score_after }}</b>
+    {% set delta = batch.score_after - batch.score_before %}{% if delta > 0 %}<span class="badge HIGH">+{{ delta }}</span>{% elif delta < 0 %}<span class="badge ok">{{ delta }}</span>{% else %}<span class="badge">no change</span>{% endif %}</span>
+    <span><b>{{ batch.new|length }}</b> new finding(s), <b>{{ batch.gone|length }}</b> gone</span></div>
+  <ol class="small">{% for step in batch.steps %}<li>{{ step }}</li>{% endfor %}</ol>
+</div>
+<div class="section"><h2>New findings <span class="muted small">({{ batch.new|length }})</span></h2>
+{% if batch.new %}<div class="table-wrap"><table><thead><tr><th>Severity</th><th>Check</th><th>Rule</th><th>Detail</th></tr></thead><tbody>
+{% for f in batch.new %}<tr><td>{{ badge(f.SEVERITY) }}</td><td><b>{{ f.CHECK }}</b></td><td class="small">{{ "a proposed rule" if f["RULE ID"].startswith("(proposed") else f.RULE }}</td><td class="small">{{ f.DETAIL }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<div class="card empty">The changes raise no finding.</div>{% endif %}</div>
+{% if batch.gone %}<div class="section"><h2>Findings that go away <span class="muted small">({{ batch.gone|length }})</span></h2>
+<div class="table-wrap"><table><thead><tr><th>Severity</th><th>Check</th><th>Rule</th><th>Detail</th></tr></thead><tbody>
+{% for f in batch.gone %}<tr><td>{{ badge(f.SEVERITY) }}</td><td><b>{{ f.CHECK }}</b></td><td class="small">{{ f.RULE }}</td><td class="small">{{ f.DETAIL }}</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
+{% endif %}
 {% if result %}
 {% if result.warning %}<div class="flash error section">{{ result.warning }}</div>{% endif %}
 <div class="card section"><h2>Result for {{ gw.name }}</h2>
@@ -29,7 +55,7 @@
 </div>
 <div class="section"><h2>New findings <span class="muted small">({{ result.new|length }})</span></h2>
 {% if result.new %}<div class="table-wrap"><table><thead><tr><th>Severity</th><th>Check</th><th>Rule</th><th>Detail</th></tr></thead><tbody>
-{% for f in result.new %}<tr><td>{{ badge(f.SEVERITY) }}</td><td><b>{{ f.CHECK }}</b></td><td class="small">{{ "the proposed rule" if f["RULE ID"] == "(proposed)" or f["RULE ID"] == "(proposed rule)" else f.RULE }}</td><td class="small">{{ f.DETAIL }}</td></tr>{% endfor %}</tbody></table></div>
+{% for f in result.new %}<tr><td>{{ badge(f.SEVERITY) }}</td><td><b>{{ f.CHECK }}</b></td><td class="small">{{ "the proposed rule" if f["RULE ID"].startswith("(proposed") else f.RULE }}</td><td class="small">{{ f.DETAIL }}</td></tr>{% endfor %}</tbody></table></div>
 {% else %}<div class="card empty">The rule raises no finding and changes none.</div>{% endif %}</div>
 {% if result.gone %}<div class="section"><h2>Findings that go away <span class="muted small">({{ result.gone|length }})</span></h2>
 <div class="table-wrap"><table><thead><tr><th>Severity</th><th>Check</th><th>Rule</th><th>Detail</th></tr></thead><tbody>
