@@ -1,0 +1,16 @@
+# Runtime dependencies of the PyFRC2G engine. Keep in sync with pyproject.toml.
+#
+# The Docker image installs requirements.txt, the lock file generated from this one (exact versions and hashes of
+# every package, Python 3.12 like the image). After a change here, or to update the packages:
+#   podman run --rm -v "$PWD:/w:Z" -w /w python:3.12-slim sh -c \
+#     "pip install pip-tools && pip-compile --upgrade --generate-hashes --strip-extras -o requirements.txt requirements.in"
+# Check the locked versions for known vulnerabilities (do it regularly):
+#   podman run --rm -v "$PWD:/w:Z" -w /w python:3.12-slim sh -c \
+#     "pip install pip-audit && pip-audit -r requirements.txt --require-hashes --disable-pip"
+requests>=2.25.0
+graphviz>=0.16
+reportlab>=3.6.0
+pypdf>=3.9
+openpyxl>=3.0
+pyyaml>=5.1
+defusedxml>=0.7

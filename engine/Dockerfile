@@ -20,9 +20,11 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --require-hashes --no-deps -r /tmp/requirements.txt && rm /tmp/requirements.txt
 COPY pyproject.toml README.md ./
 COPY pyfrc2g ./pyfrc2g
-RUN pip install . && rm -rf build *.egg-info
+RUN pip install --no-deps . && rm -rf build *.egg-info
 COPY examples ./examples
 
 # Unprivileged user; /data is the working directory (results/ is written there).
