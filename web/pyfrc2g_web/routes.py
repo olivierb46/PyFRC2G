@@ -708,7 +708,7 @@ def analyse():
                  and (allowed is None or f["id"] in allowed)]
     if not firewalls:
         flash("No enabled firewall to analyse: add one in Administration > Firewalls.", "error")
-        return redirect(request.referrer or url_for("main.dashboard"))
+        return redirect(security.safe_referrer(url_for("main.dashboard")))
     force = request.form.get("force") == "1"
     label = firewalls[0]["name"] if len(firewalls) == 1 else f"{len(firewalls)} firewalls"
     run_id = current_app.runner.submit("manual", f"API analysis of {label}",

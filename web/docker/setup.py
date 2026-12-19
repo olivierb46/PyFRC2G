@@ -103,8 +103,8 @@ def install_custom(custom, tls):
 
 
 def make_self_signed(tls, name):
-    """Write a self-signed certificate (ECDSA P-256) for the name, and remember what it is for."""
-    key = ec.generate_private_key(ec.SECP256R1())
+    """Write a self-signed certificate (ECDSA P-384) for the name, and remember what it is for."""
+    key = ec.generate_private_key(ec.SECP384R1())
     try:
         alt = x509.IPAddress(ipaddress.ip_address(name))
     except ValueError:
@@ -116,7 +116,7 @@ def make_self_signed(tls, name):
             .not_valid_after(now + timedelta(days=VALID_DAYS))
             .add_extension(x509.SubjectAlternativeName([alt]), critical=False)
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
-            .sign(key, hashes.SHA256()))
+            .sign(key, hashes.SHA384()))
     _write(os.path.join(tls, CERT), cert.public_bytes(serialization.Encoding.PEM), 0o644)
     _write(os.path.join(tls, KEY), key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                                       serialization.NoEncryption()), 0o600, NGINX_UID)

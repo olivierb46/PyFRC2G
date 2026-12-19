@@ -343,6 +343,18 @@ def safe_next(target):
     return url_for("main.dashboard")
 
 
+def safe_referrer(default):
+    """The Referer header as a local path (same host only), else default: never an external redirect target."""
+    from urllib.parse import urlsplit
+
+    ref = request.referrer
+    if ref:
+        parts = urlsplit(ref)
+        if parts.netloc == request.host and parts.scheme in ("http", "https"):
+            return safe_next(parts.path + ("?" + parts.query if parts.query else ""))
+    return default
+
+
 def security_headers(response):
     """after_request: add the security headers (CSP is kept if the view already set one)."""
     response.headers.setdefault("Content-Security-Policy", CSP)

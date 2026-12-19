@@ -29,7 +29,7 @@ the **application** and **Redis** (sign-in counters, sessions with SSO).
    ignored by git). From your CA or Let's Encrypt; for a test, a self-signed one (the browser warns):
 
    ```bash
-   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 365 -subj "/CN=localhost" \
+   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 365 -subj "/CN=localhost" \
        -addext "subjectAltName=DNS:localhost" -keyout nginx/certs/privkey.pem -out nginx/certs/fullchain.pem
    chmod 644 nginx/certs/*.pem
    ```
