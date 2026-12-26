@@ -1,8 +1,9 @@
 {% extends "base.html" %}
-{% from "macros.html" import badge, level_badge %}
+{% from "macros.html" import badge, level_badge, seg %}
 {% block title %}Executive report{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Executive report</h1>
+{{ seg((("Compliance by framework", "main.compliance"), ("Executive report", "main.executive_report")), "main.executive_report") }}
+<div class="page-head"><div><h1>Executive report {{ tip('reports') }}</h1>
 <div class="sub">Generated {{ r.generated }}{% if scope %} · {{ scope }}{% endif %}. Figures of the latest analysis of each firewall you can see; accepted risks left out of the findings.</div></div>
 <div class="actions"><a class="btn secondary" href="{{ url_for('main.executive_pdf', site=site or None, tag=tag or None, env=environment or None) }}">Download PDF</a>
 <button type="button" class="btn secondary" data-print>Print</button></div></div>

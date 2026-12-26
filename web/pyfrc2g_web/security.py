@@ -260,8 +260,8 @@ def load_user():
     g.session_token = session["tok"]
 
 
-_ALLOWED_DURING_SETUP = frozenset({"main.account", "main.account_mfa", "main.logout", "main.health", "static",
-                                  "main.metrics"})
+_ALLOWED_DURING_SETUP = frozenset({"main.account", "main.account_mfa", "main.logout", "main.health",
+                                  "main.theme_css", "static", "main.metrics"})
 
 
 def require_password_change():

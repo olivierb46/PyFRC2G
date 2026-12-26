@@ -29,6 +29,13 @@
     var name = (table.dataset.search || "table").replace(/-search$/, "");
     var state = { sort: -1, dir: 1, page: 0, size: parseInt(storage.get("pyfrc2g.size") || "50", 10), cols: {} };
     try { state.cols = JSON.parse(storage.get("pyfrc2g.cols." + name) || "{}"); } catch (e) { state.cols = {}; }
+    // The sort of a table is remembered, per table, in this browser.
+    try {
+      var savedSort = JSON.parse(storage.get("pyfrc2g.sort." + name) || "null");
+      if (savedSort && savedSort.sort >= 0 && savedSort.sort < table.tHead.rows[0].cells.length) {
+        state.sort = savedSort.sort; state.dir = savedSort.dir === -1 ? -1 : 1;
+      }
+    } catch (e) { /* ignore a damaged value */ }
     var pager = null;
 
     function render() {
@@ -76,7 +83,11 @@
     headers.forEach(function (th, i) {
       if (!th.textContent.trim()) return;
       th.classList.add("sortable"); th.tabIndex = 0;
-      var go = function () { state.dir = state.sort === i ? -state.dir : 1; state.sort = i; reset(); };
+      var go = function () {
+        state.dir = state.sort === i ? -state.dir : 1; state.sort = i;
+        storage.set("pyfrc2g.sort." + name, JSON.stringify({ sort: state.sort, dir: state.dir }));
+        reset();
+      };
       th.addEventListener("click", go);
       th.addEventListener("keydown", function (event) { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); go(); } });
     });
@@ -131,6 +142,32 @@
     render();
   });
 
+  // A row of a table is a link as a whole: a click anywhere in it (not on a control or a link of its own) follows
+  // the link of its first cell, so that a rule opens its panel and a finding its page.
+  document.querySelectorAll("table[data-filter] tbody tr").forEach(function (row) {
+    var link = row.cells[0] && row.cells[0].querySelector("a[href]");
+    if (!link) return;
+    row.classList.add("row-link");
+    row.addEventListener("click", function (event) {
+      if (event.target.closest("a, button, input, select, textarea, label, summary")) return;
+      if (window.getSelection && String(window.getSelection())) return;  // The user is selecting some text.
+      link.click();
+    });
+  });
+
+  // A button data-insert="@name " data-target="field-id" puts the text in the field (mentions in a comment).
+  document.querySelectorAll("button[data-insert]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var field = document.getElementById(button.dataset.target);
+      if (!field) return;
+      var at = field.selectionStart === undefined ? field.value.length : field.selectionStart;
+      field.value = field.value.slice(0, at) + button.dataset.insert + field.value.slice(field.selectionEnd || at);
+      field.focus();
+      var end = at + button.dataset.insert.length;
+      if (field.setSelectionRange) field.setSelectionRange(end, end);
+    });
+  });
+
   // <input type="checkbox" data-check-all="table-id">: tick or untick the visible row checkboxes of a table.
   document.querySelectorAll("input[data-check-all]").forEach(function (box) {
     box.addEventListener("change", function () {
@@ -162,7 +199,7 @@
   });
 
   // Rule detail: a link marked data-rule-detail opens the rule in a side panel (the link itself is the full page).
-  var drawerLinks = document.querySelectorAll("a[data-rule-detail]");
+  var drawerLinks = document.querySelectorAll("a[data-rule-detail], a[data-preview]");
   if (drawerLinks.length) {
     var opener = null;
     var closeDrawer = function () {
@@ -172,7 +209,7 @@
       if (opener) opener.focus();
     };
     document.addEventListener("click", function (event) {
-      var link = event.target.closest && event.target.closest("a[data-rule-detail]");
+      var link = event.target.closest && event.target.closest("a[data-rule-detail], a[data-preview]");
       if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
       event.preventDefault();
       opener = link;
@@ -182,7 +219,7 @@
           closeDrawer();
           var overlay = document.createElement("div"); overlay.className = "drawer-overlay";
           var drawer = document.createElement("aside"); drawer.className = "drawer";
-          drawer.setAttribute("role", "dialog"); drawer.setAttribute("aria-modal", "true"); drawer.setAttribute("aria-label", "Rule detail");
+          drawer.setAttribute("role", "dialog"); drawer.setAttribute("aria-modal", "true"); drawer.setAttribute("aria-label", link.dataset.label || "Rule detail");
           var close = document.createElement("button"); close.type = "button"; close.className = "btn small secondary drawer-close"; close.textContent = "Close";
           close.addEventListener("click", closeDrawer); overlay.addEventListener("click", closeDrawer);
           drawer.appendChild(close); drawer.insertAdjacentHTML("beforeend", html);
@@ -190,7 +227,18 @@
         })
         .catch(function () { window.location.href = link.href; });
     });
-    document.addEventListener("keydown", function (event) { if (event.key === "Escape") closeDrawer(); });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") { closeDrawer(); return; }
+      // The panel is modal: Tab stays inside it.
+      var drawer = document.querySelector(".drawer");
+      if (event.key !== "Tab" || !drawer) return;
+      var items = drawer.querySelectorAll("a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])");
+      if (!items.length) return;
+      var first = items[0], last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      else if (!drawer.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+    });
   }
 
   // Menu of a narrow screen.
@@ -351,12 +399,137 @@
     if (box) { event.preventDefault(); box.focus(); box.select(); }
   });
 
+  // Density: comfortable or compact spacing; kept in this browser.
+  var densityButton = document.querySelector("[data-density-toggle]");
+  if (densityButton) {
+    var showDensity = function () {
+      var compact = document.documentElement.getAttribute("data-density") === "compact";
+      densityButton.textContent = "Density: " + (compact ? "compact" : "comfortable");
+    };
+    showDensity();
+    densityButton.addEventListener("click", function () {
+      var compact = document.documentElement.getAttribute("data-density") === "compact";
+      if (compact) document.documentElement.removeAttribute("data-density");
+      else document.documentElement.setAttribute("data-density", "compact");
+      try {
+        if (compact) window.localStorage.removeItem("pyfrc2g.density");
+        else window.localStorage.setItem("pyfrc2g.density", "compact");
+      } catch (e) { /* storage blocked */ }
+      showDensity();
+    });
+  }
+
+  // Ctrl+K (or Cmd+K): a box to jump to a page, or to search the data when no page matches.
+  var palette = document.getElementById("palette");
+  var paletteData = document.getElementById("palette-data");
+  if (palette && paletteData && typeof palette.showModal === "function") {
+    var pages = [];
+    try { pages = JSON.parse(paletteData.textContent); } catch (e) { pages = []; }
+    var input = document.getElementById("palette-input");
+    var list = document.getElementById("palette-list");
+    var chosen = 0, shown = [];
+    var draw = function () {
+      var text = input.value.trim().toLowerCase();
+      shown = pages.filter(function (p) {
+        return !text || (p.label + " " + p.section).toLowerCase().indexOf(text) >= 0;
+      }).slice(0, 8);
+      if (chosen >= shown.length) chosen = 0;
+      list.textContent = "";
+      shown.forEach(function (p, i) {
+        var li = document.createElement("li");
+        li.setAttribute("role", "option");
+        if (i === chosen) li.className = "on";
+        var a = document.createElement("a");
+        a.href = p.url;
+        a.textContent = p.label;
+        li.appendChild(a);
+        if (p.section) {
+          var hint = document.createElement("span");
+          hint.className = "muted small";
+          hint.textContent = p.section;
+          li.appendChild(hint);
+        }
+        list.appendChild(li);
+      });
+    };
+    document.addEventListener("keydown", function (event) {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        if (!palette.open) palette.showModal();
+        input.value = "";
+        chosen = 0;
+        draw();
+        input.focus();
+      }
+    });
+    input.addEventListener("input", function () { chosen = 0; draw(); });
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        if (shown.length) chosen = (chosen + (event.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length;
+        draw();
+      } else if (event.key === "Enter" && shown.length) {
+        // A page that matches wins; with no match the form searches the data.
+        event.preventDefault();
+        window.location.href = shown[chosen].url;
+      }
+    });
+    palette.addEventListener("click", function (event) { if (event.target === palette) palette.close(); });
+  }
+
   // <form data-confirm="message">: ask before destructive actions.
   document.querySelectorAll("form[data-confirm]").forEach(function (form) {
     form.addEventListener("submit", function (event) {
       if (!window.confirm(form.dataset.confirm)) event.preventDefault();
     });
   });
+
+  // <button data-confirm="message">: the same for a button among others in a form.
+  document.querySelectorAll("button[data-confirm]").forEach(function (button) {
+    button.addEventListener("click", function (event) {
+      if (!window.confirm(button.dataset.confirm)) event.preventDefault();
+    });
+  });
+
+  // Keyboard in the lists: j / k move between the rows, x ticks a row, Enter opens it, p previews it, a goes to the
+  // bulk bar, ? shows the keys. Nothing happens while somebody types in a field.
+  (function () {
+    var table = document.querySelector("main table[data-filter], main table#rem-table");
+    if (!table) return;
+    var current = null;
+    var rows = function () {
+      return Array.prototype.filter.call(table.querySelectorAll("tbody tr"), function (r) { return !r.hidden && r.offsetParent !== null; });
+    };
+    var focusRow = function (row) {
+      if (current) current.classList.remove("kbd-focus");
+      current = row; if (!row) return;
+      row.classList.add("kbd-focus"); row.setAttribute("tabindex", "-1"); row.focus({ preventScroll: true });
+      row.scrollIntoView({ block: "nearest" });
+    };
+    var help = document.getElementById("kbd-help");
+    document.addEventListener("keydown", function (event) {
+      var target = event.target;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (target.closest && target.closest("input, select, textarea, [contenteditable], dialog, .drawer")) return;
+      var list = rows(), at = list.indexOf(current);
+      if (event.key === "j" || event.key === "k") {
+        event.preventDefault();
+        focusRow(list[Math.max(0, Math.min(list.length - 1, at < 0 ? 0 : at + (event.key === "j" ? 1 : -1)))]);
+      } else if (event.key === "x" && current) {
+        var box = current.querySelector("input[type=checkbox]");
+        if (box) { box.checked = !box.checked; box.dispatchEvent(new Event("change", { bubbles: true })); }
+      } else if (event.key === "Enter" && current && target === current) {
+        var link = current.querySelector("a[href]"); if (link) link.click();
+      } else if (event.key === "p" && current) {
+        var preview = current.querySelector("a[data-preview]"); if (preview) preview.click();
+      } else if (event.key === "a") {
+        var field = document.querySelector("#bulk-form input[name=assignee]");
+        if (field) { event.preventDefault(); field.focus(); }
+      } else if (event.key === "?" && help) {
+        help.hidden = !help.hidden;
+      } else if (event.key === "Escape" && help && !help.hidden) { help.hidden = true; }
+    });
+  })();
 
   // Firewall form: show the credential fields of the selected type.
   var type = document.getElementById("fw-type");

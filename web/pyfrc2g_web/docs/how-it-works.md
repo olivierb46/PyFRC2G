@@ -319,6 +319,11 @@ Result: the rules and NAT rules present only in A, only in B, or different, the 
 and the **accepted risks** accepted on one side only, with both scores. *Swap A and B* reverses the
 comparison; the firewall page offers *Compare with the previous analysis* in one click.
 
+**Against a reference.** The third view of the *Evolution* tab takes one firewall as the model (a "golden"
+configuration, the best site) or the **average of the fleet**, and shows for each other firewall the risk score and
+the number of findings against it, and the **kinds of findings it has more of** (or fewer). An administrator can
+keep a firewall as the reference for everybody; anyone can try another one without saving it.
+
 ## 12. The reports
 
 For every firewall, in the application (firewall page, *Reports & files* tab) or in the output
@@ -337,10 +342,25 @@ folder of the engine:
 | `<FW>_NAT.csv`, `_HITS.csv`, `_MATRIX.csv` | NAT rules, rule usage, matrix |
 | Graphs (SVG) | Zones view and one graph per interface (flows rule by rule) |
 
+**By audience.** The dashboard *Export* button (and the scheduled reports) build the same data for three readers:
+*Technical* (every firewall and finding, rule changes, cleanup candidates, remediation), *Management* (figures and
+the most frequent findings, no rule detail; the PDF is the executive report) and *Auditor* (compliance by framework,
+accepted risks with who approved them, changes, and the follow-up of the fixes).
+
 The **metadata** of every report gives the integrity proof: the SHA-256 fingerprint of the rules
 (and of the backup file, if any), the date, the source and the score.
 
 ## 13. The web application
+
+**Making it easy to use.** The menu has six sections; the pages that go together share a tab (*Trends / Compare /
+Against a reference*, *Does a flow pass? / What if I add a rule?*, *Compliance / Executive report*). Each user chooses
+a **simple** view (the occasional tabs are folded behind *More*) or an **expert** view (all of them), at the bottom of
+the menu; administrators and auditors start in expert, the others in simple. *Density: compact* tightens the spacing
+and *Theme* switches between light and dark (both are kept in the browser). **Ctrl+K** opens a box to jump to a page
+or to search the data. A small **?** next to a term explains it and leads to this document.
+An administrator can set an **accent colour** for the organisation (Settings, next to the logo): it is adjusted
+by the application so that text stays readable (contrast 4.5:1) in both themes. Severity is never shown by colour
+alone: each badge carries a symbol and its word.
 
 | Page | What it is for |
 |------|----------------|
@@ -393,7 +413,11 @@ either (visible to admins and auditors).
 
 - **Remediation**: a finding can be assigned to somebody with a due date. It is then followed by the analyses:
   gone from the findings = *fixed* (and the time to fix is measured), hidden by an accepted risk = *accepted*, back
-  again = *reopened*. Overdue items raise a daily event and appear in the weekly summary.
+  again = *reopened*. Overdue items raise a daily event and appear in the weekly summary. Each item has its own
+  page with a **discussion** (comments, plus a history of who assigned it, the due date and status changes);
+  *Assign to me* takes it in one click, and what is assigned to you appears in the dashboard *To do* block.
+  Writing `@username` in a comment notifies that user in the Inbox; assigning a finding notifies the assignee. In
+  the list, tick several findings to take them, assign them or change their due date or status at once.
 - **Simulate a rule**: the engine audit is run on the stored rules with a proposed rule inserted at a given
   position: new findings, findings that go away (a broad rule above another makes it redundant or shadowed) and the
   score before and after. The trust zones of the firewall are part of it: a proposed rule that lets a low-trust
@@ -401,6 +425,36 @@ either (visible to admins and auditors).
   traffic: NAT, routing, the compliance policy and the traffic counters are not simulated.
 - **Owners**: the firewalls, rules, findings and accepted risks of each owner, to prepare a review with the people
   concerned.
+- **Recertification**: a campaign (*Findings > Recertification*, operators and administrators) asks the owner of
+  each rule that was never reviewed, or not for 12 months, whether it is still needed. The owner answers *Keep* (the
+  rule counts as reviewed today) or *Remove* (the people who run the firewall are told, and the request closes by
+  itself once the rule has gone from a new analysis). Owners who are users get a notice in the Inbox; rules with
+  no owner are counted but cannot be asked. The page *All firewalls* follows the campaign, exports it as CSV and
+  has a *Remind* button for each owner. Reminders also go out by themselves: after *Remind the owners after* days
+  (7 by default, Settings) a waiting request is brought up again, and after *Tell the people who run the firewall
+  after* days (14) the operators and administrators who see that firewall are told once. An owner can be a team.
+- **Score targets**: Administration > Score targets sets the maximum risk score of a site, of an environment or of
+  every firewall; the most specific wins (site, then environment, then all). A firewall over its target is shown in
+  the dashboard, in the attention list and in the weekly digest, and its score gauge shows the target. A target can
+  have a **deadline** ("under 30 by 2027-03-31"): the dashboard, the gauge and the targets page then say whether the
+  firewall is *on track* (the score fell fast enough over the last 30 days to arrive in time, in points per week),
+  *late*, *reached* or *missed*.
+- **Time limits**: Settings > *Time limits and reminders* gives the days allowed to fix a finding of each severity
+  (7, 30, 90 and none by default). The limit is proposed as the due date when a finding is assigned without one, and
+  the remediation page and the weekly summary show the share of findings fixed within their limit (counted from the
+  start of the follow-up) and how many are still open past it.
+- **Teams**: Administration > Teams groups users. A finding assigned to `team:name` (or the name) tells every
+  member and is in their *assigned to you* list; `@name` in a comment tells the members; a team can own a rule.
+- **Absence**: *My account > Notifications and absence*: between two dates the findings assigned to you, and the
+  ones assigned to you meanwhile, go to the delegate you chose (the history says why; a delegate who is away
+  passes them on, up to three steps). Findings are not given back at the end.
+- **Notices by e-mail**: give an address in *My account* to get your notices (mentions, assignments, recertification)
+  by e-mail as well, if the server has a mail server. An administrator can also add the event *Mention, assignment
+  or recertification request* to a notification channel (webhook, Slack, Teams: the text is sent only when the
+  channel is set to full detail).
+- **Working in the lists**: *Views* keeps the filters of a page under a name, with its own link (private, or shared
+  with everybody by an operator); *Preview* opens a finding in a side panel; the keys `j` / `k` (rows), `x` (tick),
+  `Enter` (open), `p` (preview), `a` (assign the ticked rows) and `?` (help) work in the lists.
 
 ### Rule review, cleanup, flow search, compliance
 
@@ -414,6 +468,10 @@ either (visible to admins and auditors).
   A rule can also be **temporary**, with an end date: once it has passed the rule is flagged in the review, listed
   in the cleanup plan, reminded once a day (event, SIEM) and announced to the channels subscribed to *Temporary
   rule expired*.
+- **Cleanup** (tab of *Firewalls*): the cleanup candidates of every firewall you can see on one page, worst first:
+  **dead rules** (no traffic, from the hit counters), **duplicates** (shadowed or redundant rules, and rules written
+  twice: same interface, action, source, destination and ports whatever their place in the list), disabled and
+  expired temporary rules, objects to tidy. CSV export; each firewall links to its own plan.
 - **Cleanup plan**: unused, shadowed, redundant, overlapping, disabled and undocumented rules with the advice for
   each and the score without them. Useful before a review: it is where the rule base can shrink. It also lists
   the **temporary rules past their end date**, and the **broad rules to tighten**: "pass" rules opening a whole
@@ -498,6 +556,10 @@ Teams. Each channel picks its events, may be limited to some firewalls (site, ta
 **Weekly summary**: a schedule can send a text summary instead of a file (score changes, stale firewalls, accepted
 risks about to expire, rules to review).
 
+**Weekly digest.** One click in *Notifications* (day, hour, recipients) sets up a summary e-mail: risk scores that
+moved, overdue fixes, what was fixed over the week, accepted risks about to expire, rules to review and cleanup
+candidates.
+
 **Scheduled reports** e-mail the dashboard export (PDF or Excel), the **executive report** (PDF) or the **compliance
 reports** (one PDF per framework switched on, with the evidence), optionally for one site or tag, to a list of
 recipients. The PDF reports carry the **name and logo of your organisation** (*Administration > Settings >
@@ -563,6 +625,32 @@ and in Administration > CISO Assistant. The token is encrypted and never display
 - Analyses run in a private temporary folder that is deleted afterwards.
 - An **event log** keeps the sign-ins, changes (roles, scopes), uploads, accepted risks and exports.
   It can be downloaded as CSV or JSON lines.
+- **Signed export**: Administration > Event log > *Signed export* packs the events of a period (366 days at most)
+  in a ZIP: `events.csv`, `events.jsonl`, `manifest.json` (period, count, SHA-256 of each file), `manifest.sig`
+  (Ed25519 signature of the manifest, base64), `public-key.pem` and `VERIFY.txt` (and `manifest.tsr` when timestamped). The private key is created on
+  first use and kept encrypted in the database; the public key and its fingerprint are shown in the page, so an
+  auditor can keep them apart from the archive. *Check an archive* in the same page reports whether the signature
+  is ours and whether a file changed; without the application:
+  `base64 -d manifest.sig > sig.bin && openssl pkeyutl -verify -pubin -inkey public-key.pem -rawin -in manifest.json -sigfile sig.bin`
+  then compare `sha256sum` of each file with the manifest. The keys are part of the backup. After a key rotation (see
+  below) the older archives still check, against the key that signed them.
+- **Chained log**: each event carries the SHA-256 of the previous event's hash and of its own fields
+  (`prev_hash`, `hash`), so a changed, removed or inserted event breaks the chain from that point on.
+  *Check the whole chain* in the event log page names the first broken event; the hash of the last event is part of
+  every signed export (so the removal of the latest events shows too). Events older than the chain have no hash and
+  are not covered. The chain assumes one application process writing to the database.
+- **Signing keys and timestamps**: *Rotate the key* (password required) retires the signing key, destroys its private
+  part and creates the next one; the registry of keys (fingerprint, creation and retirement dates, public key) is on
+  the event log page, and an archive checks against the key that signed it, as long as it was made while that key was
+  valid. With a *timestamp authority* (RFC 3161 URL in Settings) each archive also holds `manifest.tsr`, the
+  authority's timestamp of `manifest.json`: check it with `openssl ts -verify -data manifest.json -in manifest.tsr
+  -CAfile tsa-ca.pem` (the application checks the status and the hash it covers). If the authority cannot be reached
+  the export is still made, without timestamp.
+- **Monthly signed export**: Settings can send the signed export of the previous month at the start of each month,
+  by e-mail (archive attached, up to 15 MB) and/or as a summary (period, count, key, last hash) to a webhook channel.
+- **Health**: Administration > Health lists the background workers, the notifications of the last day, the last
+  backup, the size of the database, the failed analyses, the age of the audit key and the age of each firewall's
+  last analysis.
 - **SIEM export**: each event can also be sent as one JSON object (`app`, `host`, `time`,
   `username`, `action`, `detail`) to a syslog server (`PYFRC2G_AUDIT_SYSLOG`) and/or an HTTPS webhook
   (`PYFRC2G_AUDIT_WEBHOOK`, optionally signed with an HMAC `X-PyFRC2G-Signature` through

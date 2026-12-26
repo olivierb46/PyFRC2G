@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, empty_state %}
+{% block title %}Teams{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Teams</h1>
+<div class="sub">A team is a group of users. Assign a finding to <code>team:name</code> (or just the name): every member is told and finds it in their <i>assigned to you</i> list. <code>@name</code> in a comment tells the members.</div></div></div>
+<datalist id="team-users">{% for u in users %}<option value="{{ u }}">{% endfor %}</datalist>
+{% for name, members in teams.items() %}<form class="card section" method="post">{{ csrf() }}<input type="hidden" name="name" value="{{ name }}">
+  <h2>{{ name }} <span class="muted small">{{ members|length }} member(s)</span></h2>
+  <label for="t-{{ loop.index }}">Members <span class="muted">(user names, separated by commas)</span></label><input type="text" id="t-{{ loop.index }}" name="members" value="{{ members|join(', ') }}" list="team-users" maxlength="1000">
+  <div class="form-actions"><button class="btn" name="action" value="save">Save</button><button class="btn danger" name="action" value="delete" data-confirm="Delete the team {{ name }}? Findings assigned to it keep the name.">Delete</button></div>
+</form>{% endfor %}
+{% if not teams %}{{ empty_state("No team yet", "Create one below, for instance \"network\" or \"soc\", and put its members in.") }}{% endif %}
+<form class="card section" method="post">{{ csrf() }}<h2>New team</h2>
+  <div class="grid cols-2"><div><label for="t-new">Name</label><input type="text" id="t-new" name="name" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._-]{1,31}" required></div>
+  <div><label for="t-new-m">Members</label><input type="text" id="t-new-m" name="members" list="team-users" maxlength="1000"></div></div>
+  <div class="form-actions"><button class="btn" name="action" value="save">Create the team</button></div>
+</form>
+{% endblock %}

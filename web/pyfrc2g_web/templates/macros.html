@@ -30,7 +30,7 @@
 <tr class="filters">{% for f in fields %}<th><input type="text" aria-label="Filter {{ f }}" placeholder="filter"></th>{% endfor %}</tr></thead>
 <tbody>{% for row in rows %}<tr class="{{ row_class(row) if row_class else '' }}">{% for f in fields %}<td>{% if detail and loop.first %}<a href="{{ detail(row) }}" data-rule-detail>{% endif %}{{ caller(f, row[f]) if caller else row[f] }}{% if detail and loop.first %}</a>{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
 </table></div>
-{% else %}<div class="card empty">{{ empty }}</div>{% endif %}
+{% else %}{{ empty_state("Nothing here yet", empty) }}{% endif %}
 {% endmacro %}
 
 {% macro runs_table(runs) %}
@@ -46,3 +46,30 @@
 </tr>{% endfor %}</tbody></table></div>
 {% else %}<div class="card empty">No analysis yet.</div>{% endif %}
 {% endmacro %}
+
+{#- A switch between the pages that share one tab: pages = [(label, endpoint)], `current` = the endpoint shown. -#}
+{% macro seg(pages, current) %}<nav class="seg" aria-label="View">{% for label, endpoint in pages %}<a href="{{ url_for(endpoint) }}" class="{{ 'on' if endpoint == current }}"{% if endpoint == current %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>{% endmacro %}
+
+{#- Breadcrumb of a detail page: items = [(label, url)], the last one without url is the page itself. -#}
+{% macro crumbs(items) %}<nav class="crumbs" aria-label="Breadcrumb">{% for label, url in items %}{% if url %}<a href="{{ url }}">{{ label }}</a><span aria-hidden="true">›</span>{% else %}<span aria-current="page">{{ label }}</span>{% endif %}{% endfor %}</nav>{% endmacro %}
+
+{#- An empty page that tells what to do next: a title, a sentence and, when there is something to click, a button. -#}
+{% macro empty_state(title, text, label=None, url=None) %}<div class="card empty empty-state"><h2>{{ title }}</h2><p>{{ text }}</p>{% if label and url %}<a class="btn" href="{{ url }}">{{ label }}</a>{% endif %}</div>{% endmacro %}
+
+{#- Where a score target stands against its deadline (see targets.trajectory). -#}
+{% macro trajectory(t) %}{% if t %}<span class="small">by {{ t.by }}{% if t.state == "reached" %} <span class="badge ok">reached</span>
+{% elif t.state == "missed" %} <span class="badge CRITICAL">deadline passed</span>
+{% elif t.state == "on_track" %} <span class="badge ok">on track</span> <span class="muted">{{ t.pace }} points/week, {{ t.needed }} needed</span>
+{% elif t.state == "late" %} <span class="badge HIGH">late</span> <span class="muted">{{ t.pace }} points/week, {{ t.needed }} needed ({{ t.days_left }} days left)</span>
+{% else %} <span class="badge MEDIUM">{{ t.days_left }} days left</span> <span class="muted">{{ t.needed }} points/week needed</span>{% endif %}</span>{% endif %}{% endmacro %}
+
+{#- Saved views: the filters of the current page kept under a name; each view has its own permanent link. -#}
+{% macro views_bar(endpoint) %}{% set views = saved_views(endpoint) %}
+<details class="views-bar"><summary>Views{% if views %} <span class="muted">({{ views|length }})</span>{% endif %}</summary>
+<div class="views-body">
+{% if views %}<ul class="plain">{% for v in views %}<li><a href="{{ v.url }}">{{ v.name }}</a>{% if not v.mine %} <span class="muted small">by {{ v.owner }}</span>{% endif %}{% if v.shared %} <span class="badge info">shared</span>{% endif %}
+{% if v.mine or can("manage") %}<form method="post" class="inline-row" action="{{ url_for('main.delete_view', view_id=v.id) }}">{{ csrf() }}<button class="btn small secondary" aria-label="Delete the view {{ v.name }}">Delete</button></form>{% endif %}</li>{% endfor %}</ul>{% endif %}
+<form method="post" class="inline-row" action="{{ url_for('main.save_view') }}">{{ csrf() }}<input type="hidden" name="endpoint" value="{{ endpoint }}"><input type="hidden" name="query" value="{{ request.query_string.decode('utf-8', 'replace') }}">
+<label for="view-name-{{ endpoint|replace('.', '-') }}">Keep the current filters as</label><input type="text" id="view-name-{{ endpoint|replace('.', '-') }}" name="name" maxlength="60" required placeholder="e.g. My overdue fixes">
+{% if can("analyse") %}<label class="check"><input type="checkbox" name="shared" value="1"> share with everybody</label>{% endif %}<button class="btn secondary">Save the view</button></form>
+</div></details>{% endmacro %}

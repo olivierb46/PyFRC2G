@@ -7,20 +7,22 @@ viewer the overall picture); a user can then choose their own blocks and order, 
 import json
 
 WIDGETS = (
-    ("kpis", "Key figures", "Firewalls, rules, critical findings, average score."),
     ("steps", "Getting started", "The set-up list (administrators only, until done or hidden)."),
-    ("attention", "Needs attention", "What waits for a decision or is late."),
+    ("attention", "To do", "What waits for a decision, is late or is assigned to you."),
+    ("targets", "Score targets", "The firewalls over the target score of their site or environment."),
+    ("kpis", "Key figures", "Firewalls, rules, critical findings, average score."),
     ("environments", "By environment", "Figures per environment (production, test...)."),
     ("firewalls", "Firewalls", "One card per firewall with its score and trend."),
     ("charts", "Charts", "Score and critical findings by firewall."),
     ("runs", "Recent analyses", "The latest runs."),
+    ("zonemap", "Zone map", "How the zones of all the firewalls talk to each other (slower: reads every analysis)."),
 )
 KEYS = tuple(k for k, _, _ in WIDGETS)
 DEFAULTS = {
-    "admin": KEYS,
-    "operator": ("kpis", "attention", "firewalls", "runs"),
-    "auditor": ("kpis", "attention", "environments", "firewalls", "charts"),
-    "viewer": ("kpis", "environments", "charts", "firewalls"),
+    "admin": tuple(k for k in KEYS if k != "zonemap"),
+    "operator": ("attention", "targets", "kpis", "firewalls", "runs"),
+    "auditor": ("attention", "targets", "kpis", "environments", "firewalls", "charts"),
+    "viewer": ("kpis", "targets", "environments", "charts", "firewalls"),
 }
 
 

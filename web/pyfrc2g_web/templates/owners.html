@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "macros.html" import empty_state %}
 {% block title %}Owners{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Owners</h1>
@@ -21,5 +22,5 @@ Rules without an owner are listed on their own line.</div></div>
 <td>{{ r.fixed }}</td>
 <td>{{ r.risks }}{% if r.expiring %} <span class="badge MEDIUM" title="expiring soon">{{ r.expiring }} expiring</span>{% endif %}</td>
 </tr>{% endfor %}</tbody></table></div>
-{% else %}<div class="card empty section">No owner yet: set an owner in the settings of a firewall, in the rule review or when assigning a finding.</div>{% endif %}
+{% else %}{{ empty_state("No owner yet", "Set an owner in the settings of a firewall, in the rule review or when assigning a finding: this page then lists what each owner is in charge of.") }}{% endif %}
 {% endblock %}

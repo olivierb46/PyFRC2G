@@ -249,6 +249,44 @@ def settings():
             "zone_policy": form.get("zone_policy", "").strip()[:20000],
             "org_name": form.get("org_name", "").strip()[:60],
         }
+        from pyfrc2g_web import sla
+
+        try:
+            new["sla_days"] = sla.parse(form)
+        except ValueError as e:
+            errors.append(str(e))
+        for key, label, default in (("recert_remind_days", "Recertification reminder", 7),
+                                    ("recert_escalate_days", "Recertification escalation", 14)):
+            try:
+                new[key] = max(0, min(365, int(form.get(key, str(default)) or 0)))
+            except ValueError:
+                errors.append(f"{label}: a number of days (0 = never).")
+        tsa = form.get("tsa_url", "").strip()[:300]
+        if tsa:
+            from pyfrc2g_web import notify
+
+            try:
+                notify.check_url("webhook", tsa, current_app.db.notifier.cfg)
+            except (notify.NotifyError, AttributeError) as e:
+                errors.append(f"Timestamp authority: {e}")
+        new["tsa_url"] = tsa
+        new["audit_export_enabled"] = form.get("audit_export_enabled") == "1"
+        new["audit_export_channel"] = form.get("audit_export_channel", "").strip()[:80]
+        recipients = form.get("audit_export_recipients", "").strip()[:500]
+        if recipients:
+            from pyfrc2g_web import notify
+
+            try:
+                notify.parse_recipients(recipients, current_app.db.notifier.cfg)
+            except (notify.NotifyError, AttributeError) as e:
+                errors.append(f"Signed export recipients: {e}")
+        new["audit_export_recipients"] = recipients
+        from pyfrc2g_web import branding as brand
+
+        try:
+            new["org_accent"] = "" if form.get("reset_accent") == "1" else brand.clean_accent(form.get("org_accent"))
+        except brand.BrandingError as e:
+            errors.append(str(e))
         upload = request.files.get("org_logo")
         if form.get("remove_logo") == "1":
             new.update(org_logo="", org_logo_type="png")
@@ -294,7 +332,11 @@ def settings():
                            + ("; the reports are being regenerated." if run_id else ".")
             flash(message, "ok")
             return redirect(url_for("main.run", run_id=run_id) if run_id else url_for("admin.settings"))
+    from pyfrc2g_web import sla
+
     return render_template("admin/settings.html", s=values,
+                           sla_rows=[(sv, sla.days(values, sv)) for sv in sla.SEVERITIES],
+                           webhook_channels=[c["name"] for c in db().channels() if c["kind"] != "email"],
                            zone_rows=zones.rows(values.get("zone_levels") or "", zones.known(db())))
 
 
@@ -365,6 +407,31 @@ def _ciso_view(values):
                 verify_ssl=values.get("ciso_verify_ssl", True), has_token=bool(values.get("ciso_token")),
                 has_ca=bool(values.get("ciso_ca_pem")))
     return view
+
+
+@bp.route("/targets", methods=["GET", "POST"])
+@admin_required
+def targets():
+    """Score targets by site or environment: the score a firewall must stay under."""
+    from pyfrc2g_web import targets as goals
+
+    rules = db().settings().get("score_targets") or []
+    if request.method == "POST":
+        try:
+            rules = goals.parse(request.form.getlist("kind"), request.form.getlist("name"),
+                                request.form.getlist("target"), request.form.getlist("by"))
+        except goals.TargetError as e:
+            flash(str(e), "error")
+        else:
+            db().save_settings({"score_targets": rules})
+            db().add_event(g.user["username"], "score targets changed", f"{len(rules)} target(s)")
+            flash("Targets saved.", "ok")
+            return redirect(url_for("admin.targets"))
+    gateways = access.labelled_gateways(db())
+    return render_template("admin/targets.html", rules=rules, kinds=goals.KINDS,
+                           sites=sorted({gw["site"] for gw in gateways if gw["site"]}),
+                           environments=sorted({gw["environment"] for gw in gateways if gw["environment"]}),
+                           status=goals.evaluate(gateways, rules, lambda gw: db().score_history(gw["id"], 60)))
 
 
 @bp.route("/ciso", methods=["GET", "POST"])
@@ -558,7 +625,108 @@ def audit_required(view):
 @audit_required
 def events():
     """Show the event log."""
-    return render_template("admin/events.html", events=db().events(), export=current_app.db.on_event is not None)
+    return render_template("admin/events.html", events=db().events(), export=current_app.db.on_event is not None,
+                           **_signed_context(), verdict=None, chain=None)
+
+
+def _signed_context():
+    from pyfrc2g_web import auditexport
+
+    start, end = auditexport.default_period()
+    return {"fingerprint": auditexport.fingerprint(auditexport.public_pem(db())), "start": start, "end": end,
+            "keys": auditexport.keys(db()), "active_key": auditexport.active(db())["id"],
+            "tsa": bool((db().settings().get("tsa_url") or "").strip()),
+            "mfa_on": bool(db().mfa(g.user["id"])["enabled"])}
+
+
+@bp.route("/events/signed.zip")
+@audit_required
+def events_signed():
+    """The event log of a period as a signed archive (see auditexport.py)."""
+    from flask import Response
+
+    from pyfrc2g_web import auditexport
+
+    try:
+        content, manifest = auditexport.build(db(), request.args.get("from", ""), request.args.get("to", ""),
+                                              g.user["username"])
+    except auditexport.ExportError as e:
+        flash(str(e), "error")
+        return redirect(url_for("admin.events"))
+    period = manifest["period"]
+    db().add_event(g.user["username"], "signed audit export",
+                   f"{period['from']} to {period['to']}: {manifest['events']} event(s)")
+    response = Response(content, mimetype="application/zip")
+    response.headers["Content-Disposition"] = (
+        f'attachment; filename="pyfrc2g-audit-{period["from"]}_{period["to"]}.zip"')
+    return response
+
+
+@bp.route("/events/public-key.pem")
+@audit_required
+def events_public_key():
+    from flask import Response
+
+    from pyfrc2g_web import auditexport
+
+    key_id = request.args.get("key") or None
+    try:
+        pem = auditexport.public_pem(db(), key_id)
+    except auditexport.ExportError:
+        abort(404)
+    response = Response(pem, mimetype="application/x-pem-file")
+    name = key_id or "active"
+    response.headers["Content-Disposition"] = f'attachment; filename="pyfrc2g-audit-public-key-{name}.pem"'
+    return response
+
+
+@bp.route("/events/verify", methods=["POST"])
+@audit_required
+def events_verify():
+    """Check a signed archive: the signature of the manifest and the hash of each file."""
+    from pyfrc2g_web import auditexport
+
+    upload = request.files.get("archive")
+    if not upload or not upload.filename:
+        flash("Choose the archive to check.", "error")
+        return redirect(url_for("admin.events"))
+    content = upload.read(auditexport.MAX_ARCHIVE + 1)
+    if len(content) > auditexport.MAX_ARCHIVE:
+        flash("The archive is too large.", "error")
+        return redirect(url_for("admin.events"))
+    result = auditexport.verify(db(), content)
+    db().add_event(g.user["username"], "signed audit export checked", "valid" if result["ok"] else "INVALID")
+    return render_template("admin/events.html", events=db().events(), export=current_app.db.on_event is not None,
+                           **_signed_context(), verdict=result, chain=None)
+
+
+@bp.route("/events/chain", methods=["POST"])
+@audit_required
+def events_chain():
+    """Walk the whole hash chain of the event log and say where it breaks, if it does."""
+    from pyfrc2g_web import eventchain
+
+    result = eventchain.verify(db())
+    db().add_event(g.user["username"], "event chain checked",
+                   "intact" if result["ok"] else f"BROKEN at event {result['break']['id']}")
+    return render_template("admin/events.html", events=db().events(), export=current_app.db.on_event is not None,
+                           **_signed_context(), verdict=None, chain=result)
+
+
+@bp.route("/events/rotate-key", methods=["POST"])
+@admin_required
+def events_rotate_key():
+    """Retire the signing key and create the next one (the old public key stays in the registry)."""
+    from pyfrc2g_web import auditexport
+
+    if not _reauthenticated():
+        flash("Re-authentication failed: password or code is wrong." if not _is_sso()
+              else "Sign out and sign in again, then rotate the key within 15 minutes.", "error")
+    else:
+        new = auditexport.rotate(db(), g.user["username"])
+        flash(f"New signing key {new['id']} ({new['fingerprint'][:19]}…). Archives made with the older keys still "
+              "check.", "ok")
+    return redirect(url_for("admin.events"))
 
 
 @bp.route("/events.<fmt>")
@@ -658,6 +826,9 @@ def _add_channel(notifier, form):
         raise notify.NotifyError("A channel has this name.") from e
 
 
+DIGEST_NAME = "Weekly digest"
+
+
 def _add_schedule(notifier, form):
     """Validate the form and create a scheduled e-mail report. Raises NotifyError."""
     from pyfrc2g_web import notify
@@ -668,7 +839,8 @@ def _add_schedule(notifier, form):
     if notifier.cfg["smtp"] is None:
         raise notify.NotifyError("No mail server configured (PYFRC2G_SMTP_HOST).")
     fmt = form.get("format", "")
-    if fmt not in ("pdf", "xlsx", "digest", "executive", "compliance"):
+    if fmt not in ("pdf", "xlsx", "digest", "executive", "compliance", "xlsx-management", "xlsx-auditor",
+                   "pdf-auditor"):
         raise notify.NotifyError("Choose a format.")
     cron = notify.check_cron(form.get("cron"))
     site, tag = notify.clean(form.get("site"), 64), notify.clean(form.get("tag"), 64)
@@ -707,6 +879,16 @@ def notifications():
                 db().save_settings({"notify_drift": drift, "notify_stale_hours": stale})
                 db().add_event(user, "notification thresholds changed", f"rise {drift} points, stale {stale} h")
                 flash("Thresholds saved.", "ok")
+            elif action == "add_digest":
+                if any(s["name"] == DIGEST_NAME for s in db().schedules()):
+                    raise notify.NotifyError("The weekly digest is already set up: change or delete it below.")
+                day, hour = form.get("day", type=int, default=1), form.get("hour", type=int, default=7)
+                if not (0 <= day <= 6 and 0 <= hour <= 23):
+                    raise notify.NotifyError("Choose a day and an hour.")
+                _add_schedule(notifier, {"name": DIGEST_NAME, "format": "digest", "cron": f"0 {hour} * * {day}",
+                                         "recipients": form.get("recipients", ""), "site": "", "tag": ""})
+                db().add_event(user, "report schedule added", DIGEST_NAME)
+                flash("Weekly digest set up.", "ok")
             elif action == "add_schedule":
                 _, name = _add_schedule(notifier, form)
                 db().add_event(user, "report schedule added", name)
@@ -742,6 +924,7 @@ def notifications():
     for schedule in schedules:
         schedule["next"] = notify.describe_schedule(schedule)
     return render_template("admin/notifications.html", channels=channels, schedules=schedules, cfg=notifier.cfg,
+                           digest=next((s for s in schedules if s["name"] == DIGEST_NAME), None),
                            kinds=notify.KINDS, events=notify.EVENTS,
                            event_labels=dict(notify.EVENTS), cron_examples=notify.CRON_EXAMPLES,
                            drift=db().settings().get("notify_drift"), stale=db().settings().get("notify_stale_hours"))
@@ -1170,3 +1353,48 @@ def delete_exception(exception_id):
     flash("Accepted risk removed: the finding counts again."
           + (" The PDF, HTML and Excel reports are being regenerated." if run_id else ""), "ok")
     return redirect(url_for("main.run", run_id=run_id) if run_id else url_for("admin.exceptions"))
+
+
+# ---------------------------------------------------------------------------
+# Teams and health
+# ---------------------------------------------------------------------------
+
+@bp.route("/teams", methods=["GET", "POST"])
+@admin_required
+def teams_page():
+    """Groups of users: a finding can be assigned to a team and a mention of the team tells its members."""
+    from pyfrc2g_web import teams as groups
+
+    users_ = [u["username"] for u in db().users()]
+    if request.method == "POST":
+        action, name = request.form.get("action", ""), request.form.get("name", "").strip()
+        if action == "delete" and name in db().teams():
+            db().delete_team(name)
+            db().add_event(g.user["username"], "team deleted", name)
+            flash("Team deleted.", "ok")
+        elif action == "save":
+            try:
+                existing = {t for t in db().teams() if t == name}
+                name = name if existing else groups.check_name(name, users_)
+                lower = {u.lower(): u for u in users_}
+                members = sorted({lower[m.lower()] for m in re.split(r"[,;\s]+", request.form.get("members", ""))
+                                  if m and m.lower() in lower})
+                unknown = [m for m in re.split(r"[,;\s]+", request.form.get("members", ""))
+                           if m and m.lower() not in lower]
+                if unknown:
+                    raise groups.TeamError("Not users: " + ", ".join(unknown[:5]))
+                db().save_team(name, members)
+                db().add_event(g.user["username"], "team saved", f"{name}: {len(members)} member(s)")
+                flash(f"Team {name} saved.", "ok")
+            except groups.TeamError as e:
+                flash(str(e), "error")
+        return redirect(url_for("admin.teams_page"))
+    return render_template("admin/teams.html", teams=db().teams(), users=users_)
+
+
+@bp.route("/health")
+@admin_required
+def health_page():
+    from pyfrc2g_web import health
+
+    return render_template("admin/health.html", **health.collect(db(), current_app))

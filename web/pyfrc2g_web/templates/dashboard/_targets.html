@@ -1,0 +1,9 @@
+{% from "macros.html" import trajectory %}<section id="targets" class="section">{% if target_rows %}
+<h2>Score targets {{ tip('targets') }}</h2>
+{% set over = target_rows|selectattr("over")|list %}
+{% if over %}<div class="table-wrap"><table><thead><tr><th>Firewall</th><th>Target from</th><th class="num">Score</th><th class="num">Target</th><th>Deadline</th><th></th></tr></thead><tbody>
+{% for r in over %}<tr><td><a href="{{ url_for('main.gateway', name=r.name) }}">{{ r.name }}</a></td><td class="muted">{{ r.why }}</td><td class="num">{{ r.score }}</td><td class="num">{{ r.target }}</td><td>{{ trajectory(r.trajectory) }}</td><td><span class="badge HIGH">over by {{ r.margin }}</span></td></tr>{% endfor %}</tbody></table></div>
+<p class="help">{{ target_rows|length - over|length }} other firewall(s) within their target.{% if can('manage') %} <a href="{{ url_for('admin.targets') }}">Change the targets</a>.{% endif %}</p>
+{% else %}<p class="muted">✓ All {{ target_rows|length }} firewall(s) with a target are within it.{% if can('manage') %} <a href="{{ url_for('admin.targets') }}">Change the targets</a>.{% endif %}</p>{% endif %}
+{% elif can('manage') and not target_rules %}<h2>Score targets {{ tip('targets') }}</h2><p class="muted">No target yet: say which score each site or environment must stay under. <a href="{{ url_for('admin.targets') }}">Set the targets</a>.</p>
+{% endif %}</section>

@@ -21,7 +21,7 @@
     </div>
     {{ charts.sparkline(gw.history) }}
     <div class="stat-row"><span><b>{{ gw.rules or 0 }}</b> rules</span><span><b>{{ gw.findings or 0 }}</b> findings</span>
-      {% if gw.critical %}<span class="badge CRITICAL">{{ gw.critical }} critical</span>{% endif %}{{ level_badge(gw.level) }}</div>
+      {% if gw.critical %}<span class="badge CRITICAL">{{ gw.critical }} critical</span>{% endif %}{% if gw.name in over_names %}<span class="badge HIGH" title="Over the score target of its site or environment">over target</span>{% endif %}{{ level_badge(gw.level) }}</div>
     {% if gw.tags %}<div class="tags">{% for t in gw.tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>{% endif %}
   </a>
   {% endfor %}

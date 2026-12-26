@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf %}
+{% from "macros.html" import csrf, empty_state %}
 {% block title %}Periodic reviews{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Periodic reviews</h1>
@@ -41,5 +41,5 @@
   <button class="btn small secondary" name="action" value="pause">{{ 'Resume' if not p.enabled else 'Pause' }}</button></form>
   <form class="inline" method="post" data-confirm="Delete this review plan?">{{ csrf() }}<input type="hidden" name="id" value="{{ p.id }}"><input type="hidden" name="action" value="delete"><button class="btn small danger">Delete</button></form></div></td>{% endif %}
 </tr>{% endfor %}</tbody></table></div>
-{% else %}<div class="card empty section">No review planned yet.</div>{% endif %}
+{% else %}{{ empty_state("No review planned", "Plan a periodic review of a firewall, or of all of them, with an owner and a period: it comes back in your To do list when it is due.") }}{% endif %}
 {% endblock %}

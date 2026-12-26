@@ -19,7 +19,7 @@ from flask import (
     url_for,
 )
 
-from pyfrc2g_web import access, api, remediation, security
+from pyfrc2g_web import access, api, prefs, remediation, security, sla, teams
 from pyfrc2g_web.security import admin_required, login_required, permission_required
 
 bp = Blueprint("main", __name__)
@@ -141,6 +141,17 @@ def health():
     return Response("ok", mimetype="text/plain")
 
 
+@bp.route("/theme.css")
+def theme_css():
+    """The accent colour of the organisation as a stylesheet (the content security policy forbids inline styles)."""
+    from pyfrc2g_web import branding
+
+    css = branding.accent_css(db().settings().get("org_accent") or "")
+    response = Response(css, mimetype="text/css")
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @bp.route("/metrics")
 def metrics():
     """Prometheus metrics, protected by the bearer token PYFRC2G_METRICS_TOKEN (404 when it is not set)."""
@@ -233,11 +244,18 @@ def dashboard():
     visible = access.visible_gateways(db())
     todo = attention.collect(db(), visible, runs, unrestricted=not access.is_restricted(),
                              can_audit=security.can("audit"), can_approve=security.can("approve_risk"),
-                             can_attest=security.can("analyse"),
+                             can_attest=security.can("analyse"), username=g.user["username"],
                              reminder_days=current_app.config.get("RISK_REMINDER_DAYS", 14))
-    from pyfrc2g_web import dashboardlayout, onboarding
+    from pyfrc2g_web import dashboardlayout, exports, onboarding, zonemap
+    from pyfrc2g_web import targets as goals
 
-    return render_template("dashboard.html", layout=dashboardlayout.layout(db(), g.user),
+    rules = db().settings().get("score_targets") or []
+    shown = dashboardlayout.layout(db(), g.user)
+    return render_template("dashboard.html", export_audiences=exports.AUDIENCES, target_rules=rules,
+                           target_rows=goals.evaluate(gateways, rules, lambda gw: db().score_history(gw["id"], 60)),
+                           over_names={r["name"] for r in goals.evaluate(gateways, rules) if r["over"]},
+                           zone_map=zonemap.build(exports.collect(db(), gateways)) if "zonemap" in shown else None,
+                           layout=dashboardlayout.layout(db(), g.user),
                            widgets=dashboardlayout.widgets(db(), g.user), role=g.user["role"], can_customize=True,
                            gateways=gateways, runs=runs, kpis=kpis, next_run=next_run, todo=todo,
                            steps=onboarding.visible(db()) if security.can("manage") else [],
@@ -350,7 +368,17 @@ def gateway(name):
                            ciso=ciso_info,
                            data=analysis["data"] if analysis else None, artifacts=artifacts,
                            history=db().score_history(gw["id"], 60),
+                           score_target=_score_target(gw),
                            runs=_visible_runs(20, gw["name"]))
+
+
+def _score_target(gw):
+    from pyfrc2g_web import targets
+
+    rules = db().settings().get("score_targets") or []
+    target, why = targets.effective(gw, rules)
+    rule = targets.effective_rule(gw, rules)
+    return target, why, targets.trajectory(rule, gw.get("score"), db().score_history(gw["id"], 60))
 
 
 @bp.route("/firewalls/<name>/files/<int:analysis_id>/<path:filename>")
@@ -748,6 +776,20 @@ def trends():
     return render_template("trends.html", items=items, names=names, wanted=wanted, limit=limit)
 
 
+@bp.route("/ui/mode", methods=["POST"])
+@login_required
+def ui_mode():
+    """Simple or expert view of the menu, for the signed-in user only."""
+    from pyfrc2g_web import navigation
+
+    mode = request.form.get("mode", "")
+    if mode in navigation.MODES:
+        db().set_meta(navigation.mode_key(g.user["id"]), mode)
+        flash("Expert view: every tab is shown." if mode == "expert" else
+              "Simple view: the occasional tabs are folded behind More.", "ok")
+    return redirect(security.safe_referrer(url_for("main.dashboard")))
+
+
 @bp.route("/onboarding/dismiss", methods=["POST"])
 @permission_required("manage")
 def onboarding_dismiss():
@@ -762,16 +804,20 @@ def onboarding_dismiss():
 @bp.route("/inbox", methods=["GET", "POST"])
 @login_required
 def inbox_page():
-    """What waits for a person (changes to validate, accepted risks, expiries...): read, then mark as read."""
+    """What waits for a person (mentions, assignments, changes to validate, accepted risks, expiries...): read, then
+    mark as read. A user limited to some firewalls only gets the notices addressed to them."""
     from pyfrc2g_web import inbox
 
-    if access.is_restricted():
-        abort(403)  # The events name firewalls: a scoped user has the dashboard list instead.
+    restricted = access.is_restricted()
     if request.method == "POST":
-        db().inbox_mark(g.user["id"])
+        if not restricted:
+            db().inbox_mark(g.user["id"])
+        db().read_notices(g.user["username"])
         return redirect(url_for("main.inbox_page"))
-    listed = inbox.items(db(), g.user["id"], security.can)
-    return render_template("inbox.html", items=listed, unread=sum(1 for i in listed if i["unread"]))
+    mine = db().notices(g.user["username"])
+    listed = [] if restricted else inbox.items(db(), g.user["id"], security.can)
+    unread = sum(1 for i in listed if i["unread"]) + sum(1 for n in mine if n["unread"])
+    return render_template("inbox.html", items=listed, notices=mine, unread=unread)
 
 
 # ---------------------------------------------------------------------------
@@ -896,6 +942,33 @@ def _finding_keys(data):
     return {(f["CHECK"], f["RULE"]): f for f in data.get("audit") or []}
 
 
+@bp.route("/reference", methods=["GET", "POST"])
+@login_required
+def reference():
+    """Every firewall against a reference: one firewall taken as the model, or the average of the fleet."""
+    from pyfrc2g_web import exports
+    from pyfrc2g_web import reference as ref
+
+    visible = access.visible_gateways(db())
+    names = [gw["name"] for gw in visible]
+    if request.method == "POST":
+        if not security.can("manage"):
+            abort(403)
+        chosen = request.form.get("reference", "")
+        if chosen and chosen not in {gw["name"] for gw in db().gateways()}:
+            abort(400)
+        db().save_settings({"reference_firewall": chosen})
+        db().add_event(g.user["username"], "reference changed", chosen or "fleet average")
+        flash(f"Reference: {chosen}." if chosen else "Reference: the average of the fleet.", "ok")
+        return redirect(url_for("main.reference"))
+    saved = db().settings().get("reference_firewall") or ""
+    chosen = request.args.get("reference", saved)
+    if chosen and chosen not in names:
+        chosen = ""
+    result = ref.build(exports.collect(db(), visible), chosen or None)
+    return render_template("reference.html", result=result, names=names, chosen=chosen, saved=saved)
+
+
 @bp.route("/compare")
 @login_required
 def compare():
@@ -957,23 +1030,34 @@ def findings_export(name, fmt):
 @bp.route("/export.<fmt>")
 @login_required
 def export(fmt):
-    """Download the dashboard (same site / tag filters) as an Excel or PDF report."""
+    """Download the dashboard (same site / tag filters) as an Excel or PDF report for an audience: technical (default),
+    management or auditor."""
     from datetime import datetime
 
-    from pyfrc2g_web import exports
+    from pyfrc2g_web import branding, exports
 
     if fmt not in ("xlsx", "pdf"):
         abort(404)
+    audience = request.args.get("audience", "technical")
+    if audience not in exports.AUDIENCE_KEYS:
+        abort(400)
     _, gateways, _, _, site, tag = _filtered_gateways()
-    items = exports.collect(db(), gateways)
     scope = " · ".join(part for part in (f"site {site}" if site else "", f"tag {tag}" if tag else "") if part)
-    from pyfrc2g_web import branding
+    logo = branding.get(db().settings())
+    if audience == "management" and fmt == "pdf":  # The executive report is the management PDF.
+        from pyfrc2g_web import executive
 
-    content, mime = exports.build(fmt, items, scope or "all firewalls", branding.get(db().settings()))
-    db().add_event(g.user["username"], "export", f"{fmt} {scope or 'all firewalls'}")
+        report = executive.build(db(), gateways, include_global_exceptions=not access.is_restricted())
+        content, mime = executive.to_pdf(report, scope or "all firewalls", logo), "application/pdf"
+    else:
+        items = exports.collect(db(), gateways)
+        content, mime = exports.build(fmt, items, scope or "all firewalls", logo, audience,
+                                      exports.extras(db(), items, audience))
+    db().add_event(g.user["username"], "export", f"{audience} {fmt} {scope or 'all firewalls'}")
     response = Response(content, mimetype=mime)
+    name = "report" if audience == "technical" else audience
     response.headers["Content-Disposition"] = (
-        f'attachment; filename="pyfrc2g-report-{datetime.now():%Y%m%d}.{fmt}"')
+        f'attachment; filename="pyfrc2g-{name}-{datetime.now():%Y%m%d}.{fmt}"')
     return response
 
 
@@ -1008,20 +1092,36 @@ def track_finding(name):
     if analysis is None or analysis["gateway_id"] != gw["id"]:
         abort(404)
     data = accepted.apply(analysis["data"], db().exceptions(), gw["name"])
-    index = request.form.get("finding", type=int)
+    indexes = sorted({int(i) for i in request.form.getlist("finding") if i.isdigit()
+                      and int(i) < len(data["audit"])})
     due = _clean_due(request.form.get("due"))
-    if index is None or not 0 <= index < len(data["audit"]):
-        flash("Choose the finding to follow.", "error")
+    proposed = False
+    if not indexes:
+        flash("Tick the findings to follow.", "error")
     elif due is None:
         flash("Due date: YYYY-MM-DD, or empty.", "error")
     else:
-        finding = data["audit"][index]
-        assignee = request.form.get("assignee", "").strip()[:64] or g.user["username"]
-        key = remediation.finding_key(finding)
-        db().track_finding(gw["name"], key[0], key[1], finding.get("SEVERITY", ""), finding.get("RULE", "")[:300],
-                           assignee, due or None, request.form.get("note", "").strip()[:500], g.user["username"])
-        db().add_event(g.user["username"], "finding tracked", f"{gw['name']}: {key[0]} assigned to {assignee}")
-        flash(f"Finding assigned to {assignee}.", "ok")
+        assignee, away = _resolve_assignee(request.form.get("assignee", "").strip()[:64] or g.user["username"])
+        note = request.form.get("note", "").strip()[:500]
+        settings = db().settings()
+        for index in indexes:
+            finding = data["audit"][index]
+            key = remediation.finding_key(finding)
+            own_due = due or sla.default_due(settings, finding.get("SEVERITY", "")) or None
+            proposed = proposed or (not due and bool(own_due))
+            item_id = db().track_finding(gw["name"], key[0], key[1], finding.get("SEVERITY", ""),
+                                         finding.get("RULE", "")[:300], assignee, own_due, note,
+                                         g.user["username"])
+            db().add_remediation_comment(item_id, g.user["username"], f"started following this finding, assigned to "
+                                         f"{assignee}" + (f", due {own_due}" if own_due else "")
+                                         + (f" ({away} is away)" if away else ""), "event")
+            if assignee.lower() != g.user["username"].lower():
+                _tell_assignee(db().remediation(item_id), assignee, g.user["username"])
+        db().add_event(g.user["username"], "finding tracked",
+                       f"{gw['name']}: {len(indexes)} finding(s) assigned to {assignee}")
+        flash(f"{len(indexes)} finding(s) assigned to {assignee}"
+              + (f" (instead of {away}, who is away)" if away else "")
+              + (". The due date follows the time limit of each severity." if proposed else "."), "ok")
         return redirect(url_for("main.remediation_list"))
     return redirect(url_for("main.gateway", name=name, tab="audit"))
 
@@ -1075,6 +1175,134 @@ def review_plans():
                            people=sorted({u["username"] for u in db().users()}))
 
 
+def _save_remediation(item, form):
+    """Apply the assignee / due date / status / note of a form to a tracked finding and write what changed in its
+    history. Return an error text, or None."""
+    due, status = _clean_due(form.get("due", item["due"] or "")), form.get("status", item["status"])
+    allowed = remediation.MANUAL + (item["status"],)  # A fixed item stays fixed unless a person reopens it.
+    if due is None or status not in allowed:
+        return "Check the due date (YYYY-MM-DD) and the status."
+    assignee = teams.normalise(db(), form.get("assignee", item["assignee"] or "").strip()[:64])
+    away = ""
+    if assignee != (item["assignee"] or ""):
+        assignee, away = _resolve_assignee(assignee)
+    note = form.get("note", item["note"] or "").strip()[:500]
+    who = g.user["username"]
+    labels = dict(remediation.STATUSES)
+    lines = []
+    if assignee != (item["assignee"] or ""):
+        lines.append((f"assigned to {assignee}" + (f" ({away} is away)" if away else "")) if assignee
+                     else "unassigned")
+    if (due or "") != (item["due"] or ""):
+        lines.append(f"due date {due}" if due else "due date removed")
+    if status != item["status"]:
+        lines.append(f"status: {labels[item['status']]} → {labels[status]}")
+    db().update_remediation(item["id"], assignee=assignee, due=due, status=status if status != item["status"] else None,
+                            note=note)
+    for line in lines:
+        db().add_remediation_comment(item["id"], who, line, "event")
+    db().add_event(who, "remediation updated", f"{item['gateway']}: {item['check_name']}")
+    if assignee and assignee != (item["assignee"] or "") and assignee.lower() != who.lower():
+        db().add_event(who, "remediation assigned", f"{item['gateway']}: {item['check_name']} to {assignee}")
+        _tell_assignee(item, assignee, who)
+    return None
+
+
+def _resolve_assignee(assignee):
+    """(assignee, away): a team name becomes "team:NAME"; somebody who is away is replaced by their delegate
+    (`away` is then the name of the absent person, else "")."""
+    assignee = teams.normalise(db(), assignee)
+    delegate = prefs.delegate_of(db(), assignee)
+    if delegate and delegate.lower() != assignee.lower():
+        return delegate, assignee
+    return assignee, ""
+
+
+def _tell_assignee(item, assignee, who):
+    """A notice for the new assignee (every member of a team), if it is a user who may see the firewall."""
+    from pyfrc2g_web import notices
+
+    for name in teams.members(db(), assignee):
+        user = next((u for u in db().users() if u["username"].lower() == name.lower()), None)
+        if user and item["gateway"] in access.visible_names(db(), user):
+            notices.notify(db(), user["username"], "assigned",
+                           f"{who} assigned you {item['check_name']} on {item['gateway']}",
+                           url_for("main.remediation_item", item_id=item["id"]), who, item["gateway"])
+
+
+def _bulk_remediation(visible):
+    """Apply one change (assignee, due date, status) to the tracked findings ticked in the list."""
+    form, who = request.form, g.user["username"]
+    ids = {int(i) for i in form.getlist("ids") if i.isdigit()}
+    changes = {}
+    if form.get("take") == "1":
+        changes["assignee"] = who
+    elif form.get("assignee", "").strip():
+        changes["assignee"] = form["assignee"].strip()[:64]
+    if form.get("due", "").strip():
+        changes["due"] = form["due"].strip()
+    if form.get("status", ""):
+        changes["status"] = form["status"]
+    if not ids:
+        flash("Tick at least one finding.", "error")
+    elif not changes:
+        flash("Choose what to change: assignee, due date or status.", "error")
+    else:
+        done, failed = 0, 0
+        for item_id in ids:
+            item = db().remediation(item_id)
+            if item is None or item["gateway"] not in visible:
+                continue
+            if _save_remediation(item, changes) is None:
+                done += 1
+            else:
+                failed += 1
+        db().add_event(who, "remediation bulk update", f"{done} finding(s): " + ", ".join(sorted(changes)))
+        flash(f"{done} finding(s) updated." + (f" {failed} could not be changed (check the date and the status)."
+                                                if failed else ""), "ok" if done else "error")
+    return redirect(url_for("main.remediation_list", **{k: v for k, v in request.args.items()}))
+
+
+@bp.route("/remediation/<int:item_id>", methods=["GET", "POST"])
+@login_required
+def remediation_item(item_id):
+    """One tracked finding: who has it, the discussion, and what changed."""
+    item = db().remediation(item_id)
+    if item is None or item["gateway"] not in access.visible_names(db()):
+        abort(404)
+    if request.method == "POST":
+        action = request.form.get("action", "")
+        who = g.user["username"]
+        if action == "comment":
+            if not (security.can("analyse") or security.can("audit")):
+                abort(403)
+            body = request.form.get("body", "").strip()[:2000]
+            if not body:
+                flash("Write a comment first.", "error")
+            else:
+                from pyfrc2g_web import notices
+
+                db().add_remediation_comment(item["id"], who, body)
+                db().add_event(who, "remediation comment", f"{item['gateway']}: {item['check_name']}")
+                for name in notices.mentioned(db(), body, item["gateway"], who):
+                    notices.notify(db(), name, "mention", f"{who} mentioned you on {item['check_name']} "
+                                   f"({item['gateway']}): {body[:120]}",
+                                   url_for("main.remediation_item", item_id=item["id"]), who)
+                flash("Comment added.", "ok")
+        elif action in ("take", "update"):
+            if not security.can("analyse"):
+                abort(403)
+            error = _save_remediation(item, {"assignee": who} if action == "take" else request.form)
+            flash(error or ("Assigned to you." if action == "take" else "Saved."), "error" if error else "ok")
+        else:
+            abort(400)
+        return redirect(url_for("main.remediation_item", item_id=item["id"]))
+    item["overdue"], item["age"] = remediation.is_overdue(item), remediation.days_open(item)
+    return render_template("remediation_item.html", i=item, comments=db().remediation_comments(item["id"]),
+                           statuses=remediation.STATUSES, manual=remediation.MANUAL,
+                           people=sorted({u["username"] for u in db().users() if not u.get("disabled")}))
+
+
 @bp.route("/remediation", methods=["GET", "POST"])
 @login_required
 def remediation_list():
@@ -1083,36 +1311,38 @@ def remediation_list():
     if request.method == "POST":
         if not security.can("analyse"):
             abort(403)
+        if request.form.get("action") == "bulk":
+            return _bulk_remediation(visible)
         item = db().remediation(request.form.get("id", type=int) or 0)
         if item is None or item["gateway"] not in visible:
             abort(404)
-        due, status = _clean_due(request.form.get("due")), request.form.get("status", "")
-        allowed = remediation.MANUAL + (item["status"],)  # A fixed item stays fixed unless a person reopens it.
-        if due is None or status not in allowed:
-            flash("Check the due date (YYYY-MM-DD) and the status.", "error")
+        error = _save_remediation(item, request.form)
+        if error:
+            flash(error, "error")
         else:
-            db().update_remediation(item["id"], assignee=request.form.get("assignee", "").strip()[:64], due=due,
-                                    status=status if status != item["status"] else None,
-                                    note=request.form.get("note", "").strip()[:500])
-            db().add_event(g.user["username"], "remediation updated", f"{item['gateway']}: {item['check_name']}")
             flash("Saved.", "ok")
         return redirect(url_for("main.remediation_list", **{k: v for k, v in request.args.items()}))
     items = [i for i in db().remediations() if i["gateway"] in visible]
     overall = remediation.stats(items)
     status, assignee = request.args.get("status", "active"), request.args.get("assignee", "").strip()
     firewall = request.args.get("firewall", "")
-    wanted = (g.user["username"] if assignee == "me" else assignee).lower()
+    wanted = ({x for x in teams.mine(db(), g.user["username"])} if assignee == "me"
+              else {teams.normalise(db(), assignee).lower()})
     shown = [i for i in items
              if (status == "all" or (status == "active" and i["status"] in remediation.ACTIVE) or i["status"] == status)
-             and (not assignee or i["assignee"].lower() == wanted)
+             and (not assignee or (i["assignee"] or "").lower() in wanted)
              and (not firewall or i["gateway"] == firewall)
              and (not request.args.get("overdue") or remediation.is_overdue(i))]
+    counts = db().remediation_comment_counts()
     for item in shown:
         item["overdue"], item["age"] = remediation.is_overdue(item), remediation.days_open(item)
+        item["comments"] = counts.get(item["id"], 0)
     return render_template("remediation.html", items=shown, overall=overall, statuses=remediation.STATUSES,
                            manual=remediation.MANUAL, status=status, assignee=assignee, firewall=firewall,
                            firewalls=sorted({i["gateway"] for i in items}),
-                           people=sorted({u["username"] for u in db().users()}))
+                           people=sorted({u["username"] for u in db().users()}
+                                         | {teams.label(t) for t in db().teams()}),
+                           limits=sla.report(items, db().settings()))
 
 
 # ---------------------------------------------------------------------------
@@ -1127,6 +1357,121 @@ def _latest_data(gateway):
     if not analyses:
         return None
     return accepted.apply(db().analysis(analyses[0]["id"])["data"], db().exceptions(), gateway["name"])
+
+
+def _recert_refresh(visible):
+    """Close the requests whose rule has gone, from the latest analyses."""
+    from pyfrc2g_web import recertification
+
+    by_name = {gw["name"]: gw for gw in access.visible_gateways(db()) if gw["name"] in visible}
+    cache = {}
+
+    def latest(name):
+        if name not in cache:
+            cache[name] = _latest_data(by_name[name]) if name in by_name else None
+        return cache[name]
+
+    recertification.refresh(db(), visible, latest)
+
+
+@bp.route("/recertify", methods=["GET", "POST"])
+@login_required
+def recertify():
+    """The rules whose owner is the signed-in user: still needed (keep) or to remove."""
+    from pyfrc2g_web import notices, recertification
+
+    visible = access.visible_names(db())
+    me = g.user["username"]
+    if request.method == "POST":
+        decision = request.form.get("decision", "")
+        ids = {int(i) for i in request.form.getlist("ids") if i.isdigit()}
+        if decision not in ("keep", "remove") or not ids:
+            flash("Tick at least one rule, then choose Keep or Remove.", "error")
+        else:
+            done = 0
+            for rid in ids:
+                item = db().recertification(rid)
+                if item is None or item["gateway"] not in visible or item["status"] != "pending":
+                    continue
+                if me.lower() not in {m.lower() for m in teams.members(db(), item["owner"])} \
+                        and not security.can("analyse"):
+                    continue  # Only the owner, or the people who run the firewalls, decide.
+                recertification.decide(db(), item, decision, me, request.form.get("comment", ""), notices,
+                                       url_for("main.recertify_all"))
+                done += 1
+            if done:
+                db().add_event(me, "recertification", f"{done} rule(s): {decision}")
+            flash(f"{done} rule(s) " + ("kept: they count as reviewed today." if decision == "keep"
+                                         else "marked for removal: the people who run the firewall are told."), "ok")
+        return redirect(url_for(request.form.get("back") if request.form.get("back") in (
+            "main.recertify", "main.recertify_all") else "main.recertify"))
+    _recert_refresh(visible)
+    labels_ = teams.mine(db(), me)
+    mine = [i for i in db().recertifications(visible) if i["owner"].lower() in labels_]
+    return render_template("recertify.html", waiting=[i for i in mine if i["status"] == "pending"],
+                           done=[i for i in mine if i["status"] != "pending"][:30],
+                           labels=dict(recertification.STATUSES))
+
+
+@bp.route("/recertify/all", methods=["GET", "POST"])
+@bp.route("/recertify/all.csv", endpoint="recertify_csv")
+@login_required
+def recertify_all():
+    """Where the recertification stands on the firewalls the user may see; start a campaign or remind the owners."""
+    import csv
+    import io
+
+    from pyfrc2g_web import csvsafe, exports, notices, recertification
+
+    if not (security.can("analyse") or security.can("audit")):
+        abort(403)
+    visible = access.visible_names(db())
+    if request.method == "POST":
+        if not security.can("analyse"):
+            abort(403)
+        link = url_for("main.recertify")
+        if request.form.get("action") == "remind":
+            told = recertification.remind(db(), g.user["username"], notices, link, request.form.get("owner", ""))
+            flash(f"{told} person(s) reminded.", "ok")
+        else:
+            wanted = request.form.get("firewall", "")
+            gateways = [gw for gw in access.visible_gateways(db()) if not wanted or gw["name"] == wanted]
+            summary = recertification.request_campaign(db(), exports.collect(db(), gateways), g.user["username"],
+                                                       notices, link)
+            db().add_event(g.user["username"], "recertification requested",
+                           f"{summary['created']} rule(s) on {summary['firewalls']} firewall(s)")
+            note = f"{summary['created']} rule(s) to recertify on {summary['firewalls']} firewall(s)."
+            if summary["nobody"]:
+                note += f" {summary['nobody']} rule(s) have no owner (set one in the rule review)."
+            if summary["unknown"]:
+                note += " Owners that are not users (nobody is told): " + ", ".join(summary["unknown"][:5]) + "."
+            flash(note, "ok" if summary["created"] else "error")
+        return redirect(url_for("main.recertify_all"))
+    _recert_refresh(visible)
+    items = db().recertifications(visible)
+    if request.endpoint == "main.recertify_csv":
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(["FIREWALL", "RULE", "OWNER", "STATUS", "REQUESTED", "REQUESTED BY", "DECIDED", "DECIDED BY",
+                         "COMMENT"])
+        for i in items:
+            writer.writerow([csvsafe.cell(v) for v in (i["gateway"], i["rule"], i["owner"], i["status"],
+                                                       i["requested"], i["requested_by"], i["decided"],
+                                                       i["decided_by"], i["comment"])])
+        db().add_event(g.user["username"], "export", "recertification")
+        return Response(out.getvalue(), mimetype="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="pyfrc2g-recertification.csv"'})
+    users = {u["username"].lower() for u in db().users()}
+    by_owner = {}
+    for i in items:
+        row = by_owner.setdefault(i["owner"], {"owner": i["owner"], "user": i["owner"].lower() in users,
+                                               **{k: 0 for k, _ in recertification.STATUSES}})
+        row[i["status"]] += 1
+    return render_template("recertify_all.html", counts=recertification.counts(items), owners=sorted(
+        by_owner.values(), key=lambda r: (-r["pending"], r["owner"].lower())),
+        removals=[i for i in items if i["status"] == "remove"], pending=[i for i in items if i["status"] == "pending"],
+        firewalls=sorted(visible), months=recertification.months(db().settings()), can_ask=security.can("analyse"),
+        labels=dict(recertification.STATUSES))
 
 
 @bp.route("/firewalls/<name>/review", methods=["GET", "POST"])
@@ -1178,6 +1523,26 @@ def review_rules(name):
     shown = [i for i in items if not status or (i.get("temp") if status == "temporary" else i["status"] == status)]
     return render_template("review.html", gw=gw, items=shown, counts=review.counts(items), months=months,
                            status=status, total=len(items))
+
+
+@bp.route("/cleanup")
+@bp.route("/cleanup.csv", endpoint="cleanup_overview_csv")
+@login_required
+def cleanup_overview():
+    """Dead rules, duplicates and objects to tidy on every firewall the user may see, worst first."""
+    from pyfrc2g_web import cleanup, exports
+
+    _, gateways, sites, tags, site, tag = _filtered_gateways()
+    items = exports.collect(db(), gateways)
+    notes = {gw["name"]: db().rule_notes(gw["name"]) for gw in gateways}
+    result = cleanup.fleet(items, notes)
+    if request.endpoint == "main.cleanup_overview_csv":
+        db().add_event(g.user["username"], "export", "cleanup overview")
+        return Response(cleanup.fleet_csv(result), mimetype="text/csv", headers={
+            "Content-Disposition": 'attachment; filename="pyfrc2g-cleanup.csv"'})
+    show = request.args.get("show", "dead")
+    return render_template("cleanup_overview.html", result=result, sites=sites, tags=tags, site=site, tag=tag,
+                           show=show if show in ("dead", "duplicates") else "dead")
 
 
 @bp.route("/firewalls/<name>/cleanup")
@@ -1599,7 +1964,11 @@ def _account_page(**extra):
     from pyfrc2g_web.oidc import is_sso_user
 
     state = db().mfa(g.user["id"])
-    context = {"sso": is_sso_user(g.user), "scope_text": access.describe(access.user_scope()),
+    context = {"prefs": prefs.get(db(), g.user["id"]),
+               "mail_on": bool(getattr(db(), "notifier", None) and db().notifier.cfg["smtp"]),
+               "colleagues": sorted(u["username"] for u in db().users()
+                                    if not u.get("disabled") and u["id"] != g.user["id"]),
+               "sso": is_sso_user(g.user), "scope_text": access.describe(access.user_scope()),
                "tokens": db().api_tokens(g.user["id"]), "expiries": api.EXPIRY_CHOICES, "new_token": None,
                "mfa_enabled": state["enabled"], "mfa_left": len(state["recovery"]),
                "mfa_required": mfa.required_for(g.user), "mfa_setup": None, "recovery_codes": None}
@@ -1636,6 +2005,31 @@ def account():
             flash("Password changed. Other sessions were signed out.", "ok")
             return redirect(url_for("main.account"))
     return _account_page()
+
+
+@bp.route("/account/preferences", methods=["POST"])
+@login_required
+def account_prefs():
+    """E-mail address for the notices and the absence (with its delegate)."""
+    from pyfrc2g_web import notify
+
+    form = request.form
+    try:
+        cfg = db().notifier.cfg if getattr(db(), "notifier", None) else None
+        email = prefs.parse_email(form.get("email"), notify.parse_recipients, cfg)
+        absence = prefs.parse_absence(form.get("absence_from"), form.get("absence_to"), form.get("delegate"),
+                                      [u["username"] for u in db().users() if not u.get("disabled")],
+                                      g.user["username"])
+        if form.get("notify_email") == "1" and not email:
+            raise prefs.PrefsError("Give an e-mail address to receive the notices by e-mail.")
+    except prefs.PrefsError as e:
+        flash(str(e), "error")
+        return redirect(url_for("main.account"))
+    prefs.save(db(), g.user["id"], email, form.get("notify_email") == "1", absence)
+    db().add_event(g.user["username"], "preferences changed", "absence set" if absence else "")
+    moved = prefs.apply_delegation(db()) if absence else 0
+    flash("Saved." + (f" {moved} finding(s) handed to {absence['delegate']}." if moved else ""), "ok")
+    return redirect(url_for("main.account"))
 
 
 def _second_factor_ok(code):
@@ -1759,3 +2153,77 @@ def register_error_handlers(app):
 
     for code in messages:
         app.register_error_handler(code, handler)
+
+
+# ---------------------------------------------------------------------------
+# Saved views and previews
+# ---------------------------------------------------------------------------
+
+VIEW_PAGES = frozenset({"main.remediation_list", "main.change_review", "main.cleanup_overview", "main.recertify_all",
+                        "main.trends", "main.compare", "main.runs"})
+
+
+@bp.app_template_global("saved_views")
+def saved_views_for(endpoint):
+    """The views the signed-in user may use on a page: their own and the shared ones, with their address."""
+    if not getattr(g, "user", None) or endpoint not in VIEW_PAGES:
+        return []
+    out = []
+    for view in db().saved_views(g.user["id"], endpoint):
+        view["url"] = url_for("main.open_view", view_id=view["id"])
+        view["mine"] = view["user_id"] == g.user["id"]
+        out.append(view)
+    return out
+
+
+@bp.route("/views", methods=["POST"])
+@login_required
+def save_view():
+    """Keep the filters of the current page under a name (private, or shared with everybody)."""
+    endpoint = request.form.get("endpoint", "")
+    name = " ".join(request.form.get("name", "").split())[:60]
+    query = request.form.get("query", "")[:500]
+    shared = request.form.get("shared") == "1" and security.can("analyse")
+    if endpoint not in VIEW_PAGES or not name:
+        flash("Give the view a name.", "error")
+        return redirect(security.safe_referrer(url_for("main.dashboard")))
+    from urllib.parse import parse_qsl, urlencode
+
+    clean_query = urlencode([(k, v[:100]) for k, v in parse_qsl(query, keep_blank_values=False)[:20]])
+    db().add_saved_view(g.user["id"], endpoint, name, clean_query, shared)
+    flash(f"View \"{name}\" saved.", "ok")
+    return redirect(url_for(endpoint) + ("?" + clean_query if clean_query else ""))
+
+
+@bp.route("/views/<int:view_id>")
+@login_required
+def open_view(view_id):
+    """The permanent link of a saved view: it opens the page with its filters (the view must be yours or shared)."""
+    view = db().saved_view(view_id)
+    if view is None or view["endpoint"] not in VIEW_PAGES or not (view["user_id"] == g.user["id"] or view["shared"]):
+        abort(404)
+    return redirect(url_for(view["endpoint"]) + ("?" + view["query"] if view["query"] else ""))
+
+
+@bp.route("/views/<int:view_id>/delete", methods=["POST"])
+@login_required
+def delete_view(view_id):
+    view = db().saved_view(view_id)
+    if view is None or not (view["user_id"] == g.user["id"] or security.can("manage")):
+        abort(404)
+    db().delete_saved_view(view_id)
+    flash("View deleted.", "ok")
+    return redirect(security.safe_referrer(url_for("main.dashboard")))
+
+
+@bp.route("/remediation/<int:item_id>/preview")
+@login_required
+def remediation_preview(item_id):
+    """A tracked finding as a fragment for the side panel of the list: no need to leave the list to read it."""
+    item = db().remediation(item_id)
+    if item is None or item["gateway"] not in access.visible_names(db()):
+        abort(404)
+    item["overdue"], item["age"] = remediation.is_overdue(item), remediation.days_open(item)
+    comments = db().remediation_comments(item_id)
+    return render_template("remediation_preview.html", i=item, comments=comments[-4:],
+                           labels=dict(remediation.STATUSES))

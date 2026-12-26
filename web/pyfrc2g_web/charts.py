@@ -49,15 +49,19 @@ def risk_line(history, height=180):
     return Markup("".join(parts))
 
 
-def sparkline(history, width=120, height=32):
+def sparkline(history, width=120, height=32, target=None):
     """Tiny score trend of the last 20 runs; empty markup with fewer than two points."""
     scores = [h.get("score") or 0 for h in history if h.get("score") is not None][-20:]
     if len(scores) < 2:
         return Markup("")
     step = width / (len(scores) - 1)
     line = " ".join(f"{i * step:.1f},{height - 2 - (s / 100) * (height - 4):.1f}" for i, s in enumerate(scores))
-    return Markup(f"<svg class='spark' viewBox='0 0 {width} {height}' preserveAspectRatio='none' "
-                  f"aria-hidden='true'><polyline points='{line}'/></svg>")
+    goal = ""
+    if target is not None:  # The target as a dashed line.
+        y = height - 2 - (int(target) / 100) * (height - 4)
+        goal = f"<line class='spark-target' x1='0' x2='{width}' y1='{y:.1f}' y2='{y:.1f}'/>"
+    return Markup(f"<svg class='spark' viewBox='0 0 {width} {height}' preserveAspectRatio='none' "  # nosec B704
+                  f"aria-hidden='true'>{goal}<polyline points='{line}'/></svg>")
 
 
 def bars(items, value_suffix=""):
@@ -77,6 +81,36 @@ def bars(items, value_suffix=""):
                      f"<text class='value' x='{label_w + bar_w + 8:.1f}' y='{y + 17}'>{value}{_e(value_suffix)}</text>")
     parts.append("</svg>")
     return Markup("".join(parts))
+
+
+def gauge(score, level="", target=None):
+    """Half-circle gauge of a risk score (0 = nothing found, 100 = worst), with a tick at the target if any."""
+    import math
+
+    if score is None:
+        return Markup("<p class='muted'>No score.</p>")
+    value = max(0, min(100, score))
+
+    def point(fraction, radius=48):
+        angle = math.pi * (1 - fraction)
+        return 60 + radius * math.cos(angle), 62 - radius * math.sin(angle)
+
+    x0, y0 = point(0)
+    x1, y1 = point(value / 100)
+    x2, y2 = point(1)
+    parts = [f"<svg class='gauge' viewBox='0 0 120 76' role='img' aria-label='Risk score {value} out of 100'>",
+             f"<path class='gauge-bg' d='M {x0:.1f} {y0:.1f} A 48 48 0 0 1 {x2:.1f} {y2:.1f}'/>"]
+    if value:
+        parts.append(f"<path class='gauge-fill {_e(level)}' d='M {x0:.1f} {y0:.1f} A 48 48 0 0 1 {x1:.1f} {y1:.1f}'/>")
+    if target is not None:
+        target = int(target)
+        ix, iy = point(target / 100, 40)
+        ox, oy = point(target / 100, 54)
+        parts.append(f"<line class='gauge-target' x1='{ix:.1f}' y1='{iy:.1f}' x2='{ox:.1f}' y2='{oy:.1f}'>"
+                     f"<title>Target: {target}</title></line>")
+    parts.append(f"<text class='gauge-value' x='60' y='58' text-anchor='middle'>{value}</text>"
+                 f"<text class='gauge-label' x='60' y='72' text-anchor='middle'>/ 100</text></svg>")
+    return Markup("".join(parts))  # nosec B704
 
 
 def donut(segments, label=""):

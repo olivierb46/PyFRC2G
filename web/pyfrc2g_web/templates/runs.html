@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% from "macros.html" import runs_table %}
+{% from "macros.html" import runs_table, views_bar %}
 {% block title %}Analyses{% endblock %}
 {% block content %}
+{{ views_bar("main.runs") }}
 <div class="page-head"><div><h1>Analyses</h1><div class="sub">Every analysis run, manual, scheduled or from an uploaded file.</div></div></div>
 {{ runs_table(runs) }}
 {% endblock %}

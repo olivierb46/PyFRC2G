@@ -6,6 +6,7 @@ a JPEG of at most 200 KB and 1200 x 600 pixels, kept (encrypted) in the settings
 
 import base64
 import io
+import re
 
 MAX_LOGO_BYTES = 200_000
 MAX_SIZE = (1200, 600)
@@ -75,3 +76,74 @@ def flowables(branding, styles, mm):
     table = Table([cells], hAlign="LEFT")
     table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
     return [table, Spacer(1, 3 * mm)]
+
+
+# ---------------------------------------------------------------------------------------------- accent colour
+
+ACCENT_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_LIGHT_PANEL, _DARK_PANEL, _DARK_TEXT, _INK = "#ffffff", "#161a21", "#0e1116", "#ffffff"
+
+
+def clean_accent(value):
+    """The accent colour as "#rrggbb" in lower case, or "" when empty; raise BrandingError when it is not a colour."""
+    value = (value or "").strip()
+    if not value:
+        return ""
+    if not ACCENT_RE.match(value):
+        raise BrandingError("The accent colour must look like #3b5bdb.")
+    return value.lower()
+
+
+def _rgb(colour):
+    return tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def _hex(rgb):
+    return "#" + "".join(f"{max(0, min(255, round(v))):02x}" for v in rgb)
+
+
+def _luminance(colour):
+    parts = [v / 255 for v in _rgb(colour)]
+    parts = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in parts]
+    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+
+
+def contrast(a, b):
+    """The WCAG contrast ratio of two "#rrggbb" colours (1 to 21)."""
+    high, low = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def _mix(colour, target, share):
+    return _hex(tuple(c + (t - c) * share for c, t in zip(_rgb(colour), _rgb(target))))
+
+
+def _readable(colour, background, toward):
+    """Move colour towards `toward` until it reads on `background` (4.5:1, WCAG AA for text)."""
+    for step in range(21):
+        candidate = _mix(colour, toward, step * 0.05)
+        if contrast(candidate, background) >= 4.5:
+            return candidate
+    return toward
+
+
+def _text_on(colour, dark_text):
+    return _INK if contrast(colour, _INK) >= contrast(colour, dark_text) else dark_text
+
+
+def accent_css(colour):
+    """The stylesheet that sets the accent colour in both themes, every pair kept readable (4.5:1); "" for none."""
+    if not colour or not ACCENT_RE.match(colour):
+        return ""
+    light = _readable(colour, _LIGHT_PANEL, "#000000")
+    light_fg = _text_on(light, _DARK_TEXT)
+    if contrast(light, light_fg) < 4.5:  # a mid-tone: darken it until white text reads on it
+        light = _readable(light, _INK, "#000000")
+        light_fg = _INK
+    dark = _readable(colour, _DARK_PANEL, "#ffffff")
+    dark_fg = _text_on(dark, _DARK_TEXT)
+    light_vars = f"--accent: {light}; --accent-fg: {light_fg};"
+    dark_vars = f"--accent: {dark}; --accent-fg: {dark_fg};"
+    return (f":root {{ {light_vars} }}\n"
+            f"@media (prefers-color-scheme: dark) {{ :root:not([data-theme=\"light\"]) {{ {dark_vars} }} }}\n"
+            f":root[data-theme=\"dark\"] {{ {dark_vars} }}\n")

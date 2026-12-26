@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf, badge %}
+{% from "macros.html" import csrf, badge, seg %}
 {% block title %}Compliance{% endblock %}
 {% macro status_badge(c) -%}
 {%- if c.status == "met" %}<span class="badge ok">met</span>
@@ -10,7 +10,8 @@
 {%- else %}<span class="muted">no analysis</span>{% endif -%}
 {%- endmacro %}
 {% block content %}
-<div class="page-head"><div><h1>Compliance</h1>
+{{ seg((("Compliance by framework", "main.compliance"), ("Executive report", "main.executive_report")), "main.compliance") }}
+<div class="page-head"><div><h1>Compliance {{ tip('compliance') }}</h1>
 <div class="sub">Indicative mapping of the audit checks to the controls of security frameworks, on the latest analysis of {{ analysed }} firewall(s).
 A control is met for a firewall when none of its checks has an active finding (accepted risks are left out). <b>Manual</b> controls, which the rules cannot tell, hold the attestation of a person. A guide for audit preparation, not a certification.</div></div>
 <div class="actions"><a class="btn secondary" href="{{ url_for('main.compliance_csv', site=site or None, tag=tag or None) }}">Download CSV</a>

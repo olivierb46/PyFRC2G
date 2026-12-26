@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf, badge %}
+{% from "macros.html" import csrf, badge, empty_state %}
 {% block title %}Accepted risks{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Accepted risks</h1>
+<div class="page-head"><div><h1>Accepted risks {{ tip('accepted_risk') }}</h1>
 <div class="sub">Findings accepted with a justification: they are left out of the findings and of the risk score until they expire or are removed. An operator's acceptance is a <b>proposal</b> that an administrator approves or rejects{% if four_eyes %} (four eyes: nobody approves their own proposal){% endif %}. Accept a finding from the <b>Audit</b> tab of a firewall. Expiry reminders start {{ days }} days before. An <b>unused</b> acceptance covers no finding any more (the rule was fixed or removed): remove it. <b>Renew</b> an acceptance with a new expiry date; the earlier one stays in the history.</div></div>
 <div class="actions"><a class="btn secondary" href="{{ url_for('admin.exception_history') }}">History</a>
 {% if unused and can('approve_risk') %}<form class="inline" method="post" action="{{ url_for('admin.prune_exceptions') }}" data-confirm="Remove the {{ unused|length }} unused accepted risk(s)? They stay in the history.">{{ csrf() }}<button class="btn secondary">Remove {{ unused|length }} unused</button></form>{% endif %}</div></div>
@@ -19,7 +19,7 @@
 <form class="inline" method="post" action="{{ url_for('admin.delete_exception', exception_id=e.id) }}" data-confirm="Remove this accepted risk? The finding will count again.">{{ csrf() }}<button class="btn small danger">Remove</button></form>{% endif %}
 {% if e.renewable and can('propose_risk') %}<form class="inline-row" method="post" action="{{ url_for('admin.renew_exception', exception_id=e.id) }}">{{ csrf() }}<input type="date" name="expires" min="{{ today }}" required aria-label="New expiry date of the accepted risk {{ e.id }}"> <button class="btn small secondary" title="New acceptance with this expiry date">Renew</button></form>{% endif %}</div></td>
 </tr>{% endfor %}</tbody></table></div>
-{% else %}<div class="card empty">No accepted risk.</div>{% endif %}
+{% else %}{{ empty_state("No accepted risk", "A finding you accept on purpose is recorded here with its reason, its owner and an end date. Accept one from the Audit tab of a firewall.") }}{% endif %}
 {% if can('propose_risk') and not is_restricted() %}
 <details class="card section" {{ "open" if pattern_form or preview }}><summary><b>New suppression rule</b> <span class="muted">(accept every finding that matches some conditions)</span></summary>
 <form method="post" action="{{ url_for('admin.exception_pattern') }}">{{ csrf() }}

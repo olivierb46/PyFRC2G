@@ -1,9 +1,33 @@
 {% extends "base.html" %}
-{% from "macros.html" import data_table %}
+{% from "macros.html" import data_table, csrf %}
 {% block title %}Event log{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Event log</h1><div class="sub">Sign-ins, configuration changes, uploads and manual analyses (last 300).{% if export %} Events are also sent to the SIEM (syslog / webhook).{% endif %}</div></div>
   <div class="actions"><a class="btn secondary" href="{{ url_for('admin.events_export', fmt='csv') }}">Download CSV</a>
   <a class="btn secondary" href="{{ url_for('admin.events_export', fmt='json') }}">Download JSON lines</a></div></div>
+<div class="card section"><h2>Signed export of a period {{ tip('signed_export') }}</h2>
+<p class="muted">The events of a period in a ZIP archive, with a manifest signed by this installation (Ed25519): whoever changes a file or the manifest is caught. Give the fingerprint below to the people who will check the file, by another way than the archive itself.</p>
+<form class="inline-row" method="get" action="{{ url_for('admin.events_signed') }}"><label for="e-from">From</label><input type="date" id="e-from" name="from" value="{{ start }}" required><label for="e-to">to</label><input type="date" id="e-to" name="to" value="{{ end }}">
+<button class="btn">Download the signed archive</button></form>
+<p class="small">Fingerprint of the public key: <code class="mono">{{ fingerprint }}</code> ({{ active_key }}) · <a href="{{ url_for('admin.events_public_key') }}">download the public key</a>{% if tsa %} · each archive carries an <b>RFC 3161 timestamp</b>{% else %} · no timestamp authority configured (<a href="{{ url_for('admin.settings') }}">Settings</a>){% endif %}</p>
+<details><summary><b>Signing keys ({{ keys|length }})</b> and rotation</summary>
+<div class="table-wrap"><table><thead><tr><th>Key</th><th>Fingerprint</th><th>Created</th><th>Retired</th><th></th></tr></thead><tbody>
+{% for k in keys|reverse %}<tr><td>{{ k.id }}{% if k.id == active_key %} <span class="badge ok">signing</span>{% endif %}</td><td class="mono small">{{ k.fingerprint }}</td><td class="nowrap">{{ k.created }}</td><td class="nowrap">{{ k.retired or "-" }}</td><td><a href="{{ url_for('admin.events_public_key', key=k.id) }}">public key</a></td></tr>{% endfor %}</tbody></table></div>
+<p class="help">A rotation retires the key (its private part is destroyed) and creates the next one. Archives signed by an older key still check here, and the registry above is the list of fingerprints to hand to the auditors for each period.</p>
+{% if can('manage') %}<form class="inline-row" method="post" action="{{ url_for('admin.events_rotate_key') }}">{{ csrf() }}
+<label for="rk-pw">Your password</label><input type="password" id="rk-pw" name="current" autocomplete="current-password" required>{% if mfa_on %}<label for="rk-code">Code</label><input type="text" id="rk-code" name="code" autocomplete="one-time-code" inputmode="numeric" required>{% endif %}
+<button class="btn danger" data-confirm="Retire the signing key and create a new one?">Rotate the key</button></form>{% endif %}</details>
+<h3>Integrity of the log</h3>
+<p class="muted small">Each event carries the hash of the previous one: a change, a deletion or an insertion in the middle of the log breaks the chain from that point on.</p>
+<form class="inline-row" method="post" action="{{ url_for('admin.events_chain') }}">{{ csrf() }}<button class="btn secondary">Check the whole chain</button></form>
+{% if chain %}<div class="card test-result {{ 'ok' if chain.ok else 'bad' }} section"><h2>{{ "Chain intact" if chain.ok else "Chain broken" }}</h2>
+<p class="small">{{ chain.checked }} chained event(s) checked{% if chain.legacy %} · {{ chain.legacy }} older event(s) from before the chain, not covered{% endif %}{% if chain.last_hash %} · last hash <code class="mono">{{ chain.last_hash[:16] }}…</code>{% endif %}</p>
+{% if chain.break %}<p>First problem at event <b>{{ chain.break.id }}</b>: {{ chain.break.reason }}.</p>{% endif %}</div>{% endif %}
+<h3>Check an archive</h3>
+<form class="inline-row" method="post" action="{{ url_for('admin.events_verify') }}" enctype="multipart/form-data">{{ csrf() }}<input type="file" name="archive" accept=".zip,application/zip" required aria-label="Archive to check"><button class="btn secondary">Check</button></form>
+{% if verdict %}<div class="card test-result {{ 'ok' if verdict.ok else 'bad' }} section"><h2>{{ "Valid: signed by this installation, files unchanged" if verdict.ok else "Not valid" }}</h2>
+{% if verdict.manifest %}<p class="small">Period {{ verdict.manifest.period["from"] }} to {{ verdict.manifest.period["to"] }} · {{ verdict.manifest.events }} event(s) · exported by {{ verdict.manifest.exported_by }} on {{ verdict.manifest.exported_at }}</p>{% endif %}
+{% if verdict.key %}<p class="small">Signed with key {{ verdict.key.id }} ({{ verdict.key.created }}{% if verdict.key.retired %}, retired {{ verdict.key.retired }}{% endif %}){% if verdict.timestamp %} · timestamp {{ verdict.timestamp.status }}{% if verdict.timestamp.time %}: {{ verdict.timestamp.time }}{% endif %}{% endif %}</p>{% endif %}
+{% if verdict.problems %}<ul>{% for p in verdict.problems %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}</div>{% endif %}</div>
 {{ data_table("events", ["time", "username", "action", "detail"], events, empty="No event yet.") }}
 {% endblock %}

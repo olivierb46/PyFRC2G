@@ -1,4 +1,5 @@
 {% from "macros.html" import csrf, level_badge, runs_table %}
-{% if todo %}<div class="section"><h2>Needs attention</h2>
-<ul class="attention">{% for t in todo %}<li class="{{ t.level }}"><span class="count">{{ t.count }}</span><span class="what">{{ t.label }}</span><a class="btn small secondary" href="{{ url_for(t.endpoint, **t.args) }}">Open</a></li>{% endfor %}</ul></div>
-{% elif gateways %}<div class="section"><p class="muted">✓ Nothing needs your attention.</p></div>{% endif %}
+{% if todo %}<div class="section"><h2>To do {{ tip('remediation') }}</h2>
+<div class="todo-tiles">{% for t in todo[:3] %}<a class="todo-tile {{ t.level }}" href="{{ url_for(t.endpoint, **t.args) }}"><span class="count">{{ t.count }}</span><span class="what">{{ t.label }}</span><span class="go">Open →</span></a>{% endfor %}</div>
+{% if todo|length > 3 %}<ul class="attention">{% for t in todo[3:] %}<li class="{{ t.level }}"><span class="count">{{ t.count }}</span><span class="what">{{ t.label }}</span><a class="btn small secondary" href="{{ url_for(t.endpoint, **t.args) }}">Open</a></li>{% endfor %}</ul>{% endif %}</div>
+{% elif gateways %}<div class="section"><p class="muted">✓ Nothing to do: no decision is waiting and nothing is late.</p></div>{% endif %}

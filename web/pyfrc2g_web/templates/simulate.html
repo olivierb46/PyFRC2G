@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% from "macros.html" import badge, csrf %}
+{% from "macros.html" import badge, csrf, seg %}
 {% block title %}Simulate a rule{% endblock %}
 {% block content %}
+{{ seg((("Does a flow pass?", "main.flows"), ("What if I add a rule?", "main.simulate_rule")), "main.simulate_rule") }}
 <div class="page-head"><div><h1>Simulate a rule</h1>
 <div class="sub">Add a rule to the stored rules of a firewall and see what the audit says about the result, trust zones included (a rule from a low-trust zone to a more trusted one is a finding). Nothing is sent to the firewall.</div></div></div>
 <form class="card" method="get">

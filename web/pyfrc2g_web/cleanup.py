@@ -84,6 +84,39 @@ def tighten(data, low=LOW_PACKETS):
     return {"available": True, "items": items}
 
 
+DUPLICATE_FIELDS = ("ACTION", "GATEWAY", "SOURCE", "DESTINATION", "PROTOCOL", "PORT", "SOURCE PORT", "DIRECTION",
+                    "IP VERSION")
+
+
+def _norm(value):
+    return " ".join(str(value or "").lower().split())
+
+
+def duplicates(data):
+    """
+    Rules written twice: same interface, action, source, destination, protocol and ports, whatever their place
+    in the list (the audit REDUNDANT check only sees a rule hidden by an earlier one). Disabled and automatic rules
+    are left out. Return [{"GATEWAY", "RULE", "ORDERS": [...], "COUNT"}] sorted by size.
+    """
+    groups = {}
+    for rule in data.get("rules") or []:
+        if str(rule.get("DISABLED") or "") in ("True", "1") or str(rule.get("AUTOMATIC") or "") in ("True", "1"):
+            continue
+        key = tuple(_norm(rule.get(f)) for f in DUPLICATE_FIELDS)
+        groups.setdefault(key, []).append(rule)
+    found = []
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        first = members[0]
+        found.append({"GATEWAY": first.get("GATEWAY"), "COUNT": len(members),
+                      "ORDERS": ", ".join(str(m.get("RULE ORDER")) for m in members),
+                      "RULE": f"{first.get('ACTION', '')} {first.get('SOURCE', '')} -> {first.get('DESTINATION', '')} "
+                              f"{first.get('PROTOCOL', '')} {first.get('PORT', '')}".strip()})
+    found.sort(key=lambda d: (-d["COUNT"], str(d["GATEWAY"])))
+    return found
+
+
 def objects(data):
     """Aliases / objects to tidy: {"available", "unused": [...], "empty": [...], "duplicates": [...]}."""
     rows = data.get("objects")
@@ -117,7 +150,8 @@ def plan(data, notes=None):
                         f"{rule.get('PORT', '')} {rule.get('COMMENT', '')}".strip()}
                for key, end, rule in review.expired_temporary(data, notes or {})]
     return {"items": items, "groups": groups, "score": score, "score_after": after, "gain": score - after,
-            "temporary": expired, "tighten": tighten(data), "objects": objects(data)}
+            "temporary": expired, "tighten": tighten(data), "objects": objects(data),
+            "duplicates": duplicates(data)}
 
 
 def to_csv(result):
@@ -132,6 +166,11 @@ def to_csv(result):
         row = {"CATEGORY": "Temporary rule expired", "CHECK": "TEMPORARY_EXPIRED", "SEVERITY": "MEDIUM",
                "ADVICE": "The end date has passed: remove the rule.", "DETAIL": f"ended {item['end']}", **item}
         writer.writerow({k: csvsafe.cell(v) for k, v in row.items()})
+    for item in result.get("duplicates") or []:
+        row = {"CATEGORY": "Duplicate rule", "CHECK": "DUPLICATE_RULE", "SEVERITY": "LOW",
+               "ADVICE": "The same rule exists several times: keep one.", "RULE ORDER": item["ORDERS"],
+               "DETAIL": f"{item['COUNT']} identical rules", **{k: item[k] for k in ("GATEWAY", "RULE")}}
+        writer.writerow({k: csvsafe.cell(v) for k, v in row.items()})
     tidy = result.get("objects") or {}
     for kind, label, advice in (("unused", "Unused object", "No rule uses it: remove it if it is no longer needed."),
                                 ("empty", "Empty object", "It holds nothing: remove it or fill it."),
@@ -145,4 +184,67 @@ def to_csv(result):
         row = {"CATEGORY": "Broad rule to tighten", "CHECK": "TIGHTEN", "SEVERITY": "INFO",
                "DETAIL": f"{item['PACKETS']} packets, {item['BYTES']} bytes, {item['STATES']} states", **item}
         writer.writerow({k: csvsafe.cell(v) for k, v in row.items()})
+    return out.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# All the firewalls at once
+# ---------------------------------------------------------------------------
+
+DEAD_CHECKS = ("UNUSED", "NO_RECENT_TRAFFIC")  # Rules nothing uses.
+DUPLICATE_CHECKS = ("REDUNDANT", "SHADOWED")  # Rules another rule already covers.
+
+
+def fleet(items, notes=None):
+    """
+    The cleanup candidates of several firewalls. `items` = [{"gateway", "data"}] (see exports.collect); `notes` =
+    {gateway name: rule notes}. Return {"rows": [one per analysed firewall], "dead": [...], "duplicates": [...],
+    "totals": {...}} where dead / duplicates list the rules (firewall, order, rule, why).
+    """
+    rows, dead, dup = [], [], []
+    for item in items:
+        data, gw = item["data"], item["gateway"]
+        if not data:
+            continue
+        result = plan(data, (notes or {}).get(gw["name"]))
+        counts = {g["check"]: g["count"] for g in result["groups"]}
+        exact = result["duplicates"]
+        tidy = result["objects"]
+        row = {"name": gw["name"], "site": gw.get("site") or "", "score": result["score"],
+               "gain": result["gain"], "rules": gw.get("rules") or 0,
+               "dead": sum(counts.get(c, 0) for c in DEAD_CHECKS),
+               "duplicates": sum(counts.get(c, 0) for c in DUPLICATE_CHECKS) + sum(d["COUNT"] - 1 for d in exact),
+               "disabled": counts.get("DISABLED", 0), "expired": len(result["temporary"]),
+               "objects": len(tidy["unused"]) + len(tidy["empty"]) + len(tidy["duplicates"]),
+               "counters": bool(data.get("hits"))}
+        row["total"] = row["dead"] + row["duplicates"] + row["disabled"] + row["expired"] + row["objects"]
+        rows.append(row)
+        for f in result["items"]:
+            entry = {"FIREWALL": gw["name"], "RULE ORDER": f.get("RULE ORDER"), "INTERFACE": f.get("GATEWAY"),
+                     "RULE": f.get("RULE"), "CHECK": f["CHECK"], "CATEGORY": CATEGORIES[f["CHECK"]][0],
+                     "DETAIL": f.get("DETAIL")}
+            if f["CHECK"] in DEAD_CHECKS:
+                dead.append(entry)
+            elif f["CHECK"] in DUPLICATE_CHECKS:
+                dup.append(entry)
+        for d in exact:
+            dup.append({"FIREWALL": gw["name"], "RULE ORDER": d["ORDERS"], "INTERFACE": d["GATEWAY"],
+                        "RULE": d["RULE"], "CHECK": "DUPLICATE_RULE", "CATEGORY": "Duplicate rule",
+                        "DETAIL": f"{d['COUNT']} identical rules"})
+    rows.sort(key=lambda r: (-r["total"], r["name"]))
+    totals = {key: sum(r[key] for r in rows) for key in ("dead", "duplicates", "disabled", "expired", "objects",
+                                                          "total")}
+    return {"rows": rows, "dead": dead, "duplicates": dup, "totals": totals}
+
+
+FLEET_FIELDS = ["FIREWALL", "CATEGORY", "CHECK", "INTERFACE", "RULE ORDER", "RULE", "DETAIL"]
+
+
+def fleet_csv(result):
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(FLEET_FIELDS)
+    for e in result["dead"] + result["duplicates"]:
+        writer.writerow([csvsafe.cell(e[k]) for k in ("FIREWALL", "CATEGORY", "CHECK", "INTERFACE", "RULE ORDER",
+                                                      "RULE", "DETAIL")])
     return out.getvalue()

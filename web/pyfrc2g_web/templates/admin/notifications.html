@@ -73,6 +73,18 @@
 </div>
 
 <div class="card section">
+  <h2>Weekly digest {{ tip('notifications') }}</h2>
+  {% if digest %}<p>The digest is sent <b>{{ digest.next }}</b> to {{ digest.recipients|join(", ") }}{% if not digest.enabled %} <span class="badge">off</span>{% endif %}. Change it or delete it in the list of scheduled reports below.</p>
+  {% else %}<p class="muted">One e-mail a week with what changed: risk scores that moved, overdue fixes, what was fixed, accepted risks about to expire, cleanup candidates.</p>
+  <form method="post" class="inline-row">{{ csrf() }}<input type="hidden" name="action" value="add_digest">
+    <label for="d_day">Every</label><select id="d_day" name="day">{% for n, label in ((1, "Monday"), (2, "Tuesday"), (3, "Wednesday"), (4, "Thursday"), (5, "Friday"), (6, "Saturday"), (0, "Sunday")) %}<option value="{{ n }}">{{ label }}</option>{% endfor %}</select>
+    <label for="d_hour">at</label><select id="d_hour" name="hour">{% for h in range(24) %}<option value="{{ h }}" {{ 'selected' if h == 7 }}>{{ '%02d' % h }}:00</option>{% endfor %}</select>
+    <label for="d_rcpt">to</label><input type="text" id="d_rcpt" name="recipients" required placeholder="team@example.org, ciso@example.org"{% if not cfg.smtp %} disabled{% endif %}>
+    <button class="btn"{% if not cfg.smtp %} disabled{% endif %}>Set up the digest</button></form>
+  {% if not cfg.smtp %}<div class="help">A mail server is required (PYFRC2G_SMTP_HOST, see above).</div>{% endif %}{% endif %}
+</div>
+
+<div class="card section">
   <h2>Scheduled reports</h2>
   {% if schedules %}
   <div class="table-wrap"><table><thead><tr><th>Name</th><th>Format</th><th>Schedule</th><th>Next run</th><th>Filter</th><th>Recipients</th><th>Last sent</th><th></th></tr></thead><tbody>
@@ -91,7 +103,7 @@
   <form method="post">{{ csrf() }}<input type="hidden" name="action" value="add_schedule">
     <div class="grid cols-3">
       <div><label for="s_name">Name</label><input type="text" id="s_name" name="name" required maxlength="60"></div>
-      <div><label for="s_format">Format</label><select id="s_format" name="format"><option value="pdf">PDF summary</option><option value="xlsx">Excel workbook</option><option value="executive">Executive report (PDF)</option><option value="compliance">Compliance reports (one PDF per framework)</option><option value="digest">Weekly summary (text in the email)</option></select></div>
+      <div><label for="s_format">Format</label><select id="s_format" name="format"><option value="pdf">PDF summary</option><option value="xlsx">Excel workbook</option><option value="executive">Executive report (PDF, for management)</option><option value="xlsx-management">Excel for management</option><option value="xlsx-auditor">Excel for auditors</option><option value="pdf-auditor">PDF for auditors</option><option value="compliance">Compliance reports (one PDF per framework)</option><option value="digest">Weekly summary (text in the email)</option></select></div>
       <div><label for="s_cron">Schedule <span class="muted">(cron)</span></label><input type="text" id="s_cron" name="cron" class="mono" list="cron-examples" value="0 7 * * 1" required maxlength="100" autocomplete="off" spellcheck="false"></div>
       <div><label for="s_site">Site <span class="muted">(optional)</span></label><input type="text" id="s_site" name="site" maxlength="64"></div>
       <div><label for="s_tag">Tag <span class="muted">(optional)</span></label><input type="text" id="s_tag" name="tag" maxlength="64"></div>

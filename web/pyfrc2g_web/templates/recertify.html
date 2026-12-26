@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, crumbs, empty_state %}
+{% block title %}Recertification{% endblock %}
+{% block content %}
+{{ crumbs((("Findings", url_for('main.remediation_list')), ("Recertification", None))) }}
+<div class="page-head"><div><h1>Rules to recertify {{ tip('recertification') }}</h1>
+<div class="sub">You are named as the owner of these rules. Say for each one whether it is still needed: <b>Keep</b> counts as a review done today; <b>Remove</b> asks the people who run the firewall to delete it.</div></div>
+<div class="actions">{% if can('analyse') or can('audit') %}<a class="btn secondary" href="{{ url_for('main.recertify_all') }}">Follow-up of all the owners</a>{% endif %}</div></div>
+{% if waiting %}
+<form method="post" class="section">{{ csrf() }}<input type="hidden" name="back" value="main.recertify">
+<div class="table-wrap"><table id="recert-table"><thead><tr><th><input type="checkbox" data-check-all="recert-table" aria-label="Select all"></th><th>Firewall</th><th>Rule</th><th>Asked</th></tr></thead><tbody>
+{% for i in waiting %}<tr><td><input type="checkbox" name="ids" value="{{ i.id }}" aria-label="Select this rule"></td><td><a href="{{ url_for('main.review_rules', name=i.gateway) }}">{{ i.gateway }}</a></td><td class="mono">{{ i.rule }}</td><td class="nowrap muted">{{ i.requested[:10] }}{% if i.requested_by %} · {{ i.requested_by }}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+<div class="card section bulk-bar"><b>For the ticked rules</b><label for="r-comment">comment</label><input type="text" id="r-comment" name="comment" maxlength="500" class="w-lg" placeholder="optional: why, or the ticket number">
+  <button class="btn" name="decision" value="keep">Keep</button><button class="btn secondary" name="decision" value="remove">Ask to remove</button></div>
+</form>
+{% else %}{{ empty_state("Nothing to recertify", "No rule waits for your decision.", None, None) }}{% endif %}
+{% if done %}<div class="section"><h2>Your latest decisions</h2><div class="table-wrap"><table><thead><tr><th>Firewall</th><th>Rule</th><th>Decision</th><th>When</th></tr></thead><tbody>
+{% for i in done %}<tr><td>{{ i.gateway }}</td><td class="mono">{{ i.rule }}</td><td>{{ labels[i.status] }}{% if i.comment %}<div class="small muted">{{ i.comment }}</div>{% endif %}</td><td class="nowrap muted">{{ (i.decided or '')[:10] }}</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
+{% endblock %}

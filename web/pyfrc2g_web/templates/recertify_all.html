@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, crumbs, empty_state, views_bar %}
+{% block title %}Recertification: follow-up{% endblock %}
+{% block content %}
+{{ crumbs((("Recertification", url_for('main.recertify')), ("Follow-up", None))) }}
+{{ views_bar("main.recertify_all") }}
+<div class="page-head"><div><h1>Recertification {{ tip('recertification') }}</h1>
+<div class="sub">Rules never reviewed, or not reviewed for {{ months }} months, are put to their owner: the owner named on the rule (rule review), else the owner of the firewall. Owners who are users find them in their inbox.</div></div>
+<div class="actions">{% if counts.pending or counts.keep or counts.remove %}<a class="btn secondary" href="{{ url_for('main.recertify_csv') }}">Export CSV</a>{% endif %}</div></div>
+{% if can_ask %}<form class="card section inline-row" method="post">{{ csrf() }}
+  <label for="c-fw">Ask the owners of</label><select id="c-fw" name="firewall"><option value="">every firewall</option>{% for n in firewalls %}<option>{{ n }}</option>{% endfor %}</select>
+  <button class="btn" name="action" value="start">Start a recertification</button>{% if counts.pending %}<button class="btn secondary" name="action" value="remind">Remind the owners ({{ counts.pending }} waiting)</button>{% endif %}</form>{% endif %}
+<div class="card section"><div class="stat-row">{% for key, label in labels.items() %}<span>{{ label }} <b>{{ counts[key] }}</b></span>{% endfor %}</div></div>
+{% if owners %}
+<div class="table-wrap section"><table><thead><tr><th>Owner</th><th class="num">To do</th><th class="num">Kept</th><th class="num">Removal requested</th><th class="num">Rule gone</th>{% if can_ask %}<th></th>{% endif %}</tr></thead><tbody>
+{% for o in owners %}<tr><td><b>{{ o.owner }}</b>{% if not o.user %} <span class="badge MEDIUM" title="Not a user: nobody is told">not a user</span>{% endif %}</td><td class="num">{{ o.pending }}</td><td class="num">{{ o.keep }}</td><td class="num">{{ o.remove }}</td><td class="num">{{ o.removed }}</td>{% if can_ask %}<td>{% if o.pending %}<form method="post" class="inline-row">{{ csrf() }}<input type="hidden" name="owner" value="{{ o.owner }}"><button class="btn secondary" name="action" value="remind" aria-label="Remind {{ o.owner }}">Remind</button></form>{% endif %}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+{% else %}{{ empty_state("No recertification yet", "Start one: the owners of the rules that were never reviewed, or not for a long time, are asked to confirm them.", None, None) }}{% endif %}
+{% if removals %}<div class="section"><h2>Removal requested by the owners ({{ removals|length }})</h2><p class="help">Remove these rules on the firewall: the next analysis closes the request.</p>
+<div class="table-wrap"><table><thead><tr><th>Firewall</th><th>Rule</th><th>Owner</th><th>Comment</th></tr></thead><tbody>{% for i in removals %}<tr><td><a href="{{ url_for('main.review_rules', name=i.gateway) }}">{{ i.gateway }}</a></td><td class="mono">{{ i.rule }}</td><td>{{ i.owner }}</td><td class="small">{{ i.comment or '—' }}</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
+{% if pending and can_ask %}<form method="post" class="section">{{ csrf() }}<input type="hidden" name="back" value="main.recertify_all"><h2>Still waiting ({{ pending|length }})</h2>
+<p class="help">An owner who is not a user cannot answer: you can decide for them.</p>
+<div class="table-wrap"><table id="pending-table"><thead><tr><th><input type="checkbox" data-check-all="pending-table" aria-label="Select all"></th><th>Firewall</th><th>Rule</th><th>Owner</th><th>Asked</th></tr></thead><tbody>
+{% for i in pending %}<tr><td><input type="checkbox" name="ids" value="{{ i.id }}" aria-label="Select this rule"></td><td>{{ i.gateway }}</td><td class="mono">{{ i.rule }}</td><td>{{ i.owner }}</td><td class="nowrap muted">{{ i.requested[:10] }}</td></tr>{% endfor %}</tbody></table></div>
+<div class="card section bulk-bar"><b>Decide for the owner</b><input type="text" name="comment" maxlength="500" class="w-lg" placeholder="comment, e.g. confirmed by phone" aria-label="Comment">
+<button class="btn" name="decision" value="keep" formaction="{{ url_for('main.recertify') }}">Keep</button><button class="btn secondary" name="decision" value="remove" formaction="{{ url_for('main.recertify') }}">Remove</button></div></form>{% endif %}
+{% endblock %}

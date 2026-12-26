@@ -57,6 +57,14 @@ analysed on a schedule; a backup file is uploaded and kept as its own firewall.
 | [![Customize the dashboard](./img/web-dashboard-customize.png)](./img/web-dashboard-customize.png) | [![Reports and files](./img/web-reports-files.png)](./img/web-reports-files.png) |
 | **Accounts and account review** | **Interactive HTML report** |
 | [![Users](./img/web-users-review.png)](./img/web-users-review.png) | [![HTML report](./img/html-report.png)](./img/html-report.png) |
+| **Rule recertification** | **Recertification follow-up** |
+| [![Recertification](./img/web-recertification.png)](./img/web-recertification.png) | [![Recertification follow-up](./img/web-recertification-followup.png)](./img/web-recertification-followup.png) |
+| **Score targets** | **Signed audit log** |
+| [![Score targets](./img/web-score-targets.png)](./img/web-score-targets.png) | [![Signed audit log](./img/web-signed-audit-log.png)](./img/web-signed-audit-log.png) |
+| **Teams** | **Health** |
+| [![Teams](./img/web-teams.png)](./img/web-teams.png) | [![Health](./img/web-health.png)](./img/web-health.png) |
+| **Account preferences** | **Dark theme** |
+| [![Account](./img/web-account.png)](./img/web-account.png) | [![Dark theme](./img/web-dashboard-dark.png)](./img/web-dashboard-dark.png) |
 
 ## 📦 Repository content
 

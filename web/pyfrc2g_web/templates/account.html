@@ -13,6 +13,18 @@
   <div class="form-actions"><button class="btn">Change password</button></div>
 </form>{% endif %}
 {% if not sso %}
+<div class="card section"><h2>Notifications and absence</h2>
+<form method="post" action="{{ url_for('main.account_prefs') }}">{{ csrf() }}
+  <p class="muted">Mentions, assignments and recertification requests always show in your Inbox. You can also get them by e-mail.</p>
+  <div class="grid cols-2"><div><label for="p-email">E-mail address</label><input type="email" id="p-email" name="email" maxlength="254" value="{{ prefs.email }}" autocomplete="email"></div>
+  <div><label class="check"><input type="checkbox" name="notify_email" value="1" {{ 'checked' if prefs.notify_email }}> send my notices by e-mail{% if not mail_on %} <span class="muted">(this server has no mail server configured yet)</span>{% endif %}</label></div></div>
+  <h3 class="mt">Absence</h3>
+  <p class="muted small">While you are away, the findings assigned to you, and the ones assigned to you in the meantime, go to your delegate (the history says so).</p>
+  <div class="grid cols-4"><div><label for="p-from">From</label><input type="date" id="p-from" name="absence_from" value="{{ prefs.absence['from'] if prefs.absence else '' }}"></div>
+  <div><label for="p-to">To</label><input type="date" id="p-to" name="absence_to" value="{{ prefs.absence.to if prefs.absence else '' }}"></div>
+  <div><label for="p-del">Delegate</label><input type="text" id="p-del" name="delegate" list="p-users" maxlength="64" value="{{ prefs.absence.delegate if prefs.absence else '' }}"><datalist id="p-users">{% for u in colleagues %}<option value="{{ u }}">{% endfor %}</datalist></div></div>
+  <div class="form-actions"><button class="btn">Save</button></div>
+</form></div>
 <div class="card section"><h2>Two-factor authentication {% if mfa_enabled %}<span class="badge ok">on</span>{% else %}<span class="badge">off</span>{% endif %}</h2>
   {% if recovery_codes %}
   <div class="flash ok"><b>Recovery codes: keep them somewhere safe, each works once and they will not be shown again.</b>

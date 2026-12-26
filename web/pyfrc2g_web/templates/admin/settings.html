@@ -32,7 +32,7 @@
     <input type="number" id="unused_days" name="unused_days" min="1" value="{{ s.unused_days }}">
   </div>
 </div>
-<div class="card section"><h2>Trust zones</h2>
+<div class="card section"><h2>Trust zones {{ tip('zones') }}</h2>
   <p class="muted">How much each zone (interface) is trusted, <b>set before the analysis</b>: <b>low</b> (DMZ, guests, Wi-Fi), <b>medium</b>, <b>high</b> (internal LAN) or <b>critical</b> (servers, administration). Traffic that a rule lets go from a zone to a <b>more trusted</b> one becomes a <code>ZONE_TRUST</code> finding; coming from a low zone it counts one level higher. A zone left <i>not set</i> is ignored; the Internet side is covered by the WAN exposure check.</p>
   {{ zone_table(zone_rows) }}
   <div class="help">The zones come from the analyses of your firewalls (pfSense, OPNsense, FortiGate, nfSensei); add one by name before its first analysis. <b>Firewalls that name their interfaces differently:</b> write a pattern with <code>*</code> (any text) or <code>?</code> (one character), e.g. <code>*DMZ*</code> covers <code>DMZ</code>, <code>OPT_DMZ</code> and <code>DMZ Lyon</code>; a name written in full wins over a pattern. A zone that means something else on one firewall (a <code>LAN</code> that is a guest network) gets its own level in the settings of that firewall, which win over these. Saving applies the levels at once to the stored analyses.</div>
@@ -50,6 +50,22 @@
     <div><label for="org_logo">Logo <span class="muted">(PNG or JPEG, 200 KB, 1200 x 600 pixels at most)</span></label><input type="file" id="org_logo" name="org_logo" accept="image/png,image/jpeg">
       {% if s.org_logo %}<div class="mt"><img src="data:image/{{ s.org_logo_type or 'png' }};base64,{{ s.org_logo }}" alt="Logo" class="logo-preview"> <label class="check"><input type="checkbox" name="remove_logo" value="1"> remove it</label></div>{% endif %}</div>
   </div>
+  <div class="mt"><label for="org_accent">Accent colour <span class="muted">(buttons, links, highlights; kept readable in both themes)</span></label>
+    <div class="inline"><input type="color" id="org_accent" name="org_accent" value="{{ s.org_accent or '#3b5bdb' }}" aria-describedby="accent-help"> <label class="check"><input type="checkbox" name="reset_accent" value="1"{% if not s.org_accent %} checked{% endif %}> use the default colour</label></div>
+    <div class="help" id="accent-help">Untick "use the default colour" to apply the chosen colour.</div></div>
+</div>
+<div class="card section"><h2>Time limits and reminders</h2>
+  <p class="muted">The time allowed to fix a finding, by severity (0 = no limit). It is proposed as the due date when a finding is assigned without one, and measured in the weekly summary and on the remediation page.</p>
+  <div class="grid cols-4">{% for sev, d in sla_rows %}<div><label for="sla_{{ sev|lower }}">{{ sev|title }} (days)</label><input type="number" id="sla_{{ sev|lower }}" name="sla_{{ sev|lower }}" min="0" max="730" value="{{ d }}"></div>{% endfor %}</div>
+  <div class="grid cols-2 mt"><div><label for="recert_remind_days">Remind the owners of a recertification request after (days, 0 = never)</label><input type="number" id="recert_remind_days" name="recert_remind_days" min="0" max="365" value="{{ s.recert_remind_days }}"></div>
+  <div><label for="recert_escalate_days">Tell the people who run the firewall after (days, 0 = never)</label><input type="number" id="recert_escalate_days" name="recert_escalate_days" min="0" max="365" value="{{ s.recert_escalate_days }}"></div></div>
+</div>
+<div class="card section"><h2>Signed audit log: timestamp and monthly export</h2>
+  <label for="tsa_url">Timestamp authority (RFC 3161 URL, optional)</label><input type="url" id="tsa_url" name="tsa_url" maxlength="300" value="{{ s.tsa_url or '' }}" placeholder="https://tsa.example.org/tsr">
+  <div class="help">Each signed export then carries a timestamp of its manifest from this authority: proof of the date. Use an authority your auditors trust. The address is checked like a webhook (https, no private network unless allowed).</div>
+  <label class="check mt"><input type="checkbox" name="audit_export_enabled" value="1" {{ 'checked' if s.audit_export_enabled }}> send the signed export of the previous month at the start of each month</label>
+  <div class="grid cols-2"><div><label for="audit_export_recipients">By e-mail to <span class="muted">(archive attached)</span></label><input type="text" id="audit_export_recipients" name="audit_export_recipients" maxlength="500" value="{{ s.audit_export_recipients or '' }}" placeholder="audit@example.org"></div>
+  <div><label for="audit_export_channel">And a summary to the channel <span class="muted">(webhook, Slack, Teams)</span></label><select id="audit_export_channel" name="audit_export_channel"><option value="">none</option>{% for n in webhook_channels %}<option {{ 'selected' if n == s.audit_export_channel }}>{{ n }}</option>{% endfor %}</select></div></div>
 </div>
 <div class="card section"><h2>Maintenance windows</h2>
   <label for="change_windows">Windows when changes are expected</label>

@@ -120,7 +120,26 @@ Commands of the application are run in the container, for example
 - **Reports**: scheduled e-mail reports also send the executive report and the compliance reports (PDF); the **name and logo of your organisation** head the PDF reports
 - **Inbox** (the bell): what waits for you, unread first; **Getting started** list for the administrators; **tables**: sort, choose the columns, CSV export of what is shown, pages
 - **Multi-select fields**: the fields that take several values (the scope of a compliance framework, the tags of a firewall, the firewalls of a user or of an alert channel) are chips with a search box over the sites, tags, environments and firewalls that exist (free entry allowed), instead of a text to write by hand
-- **Interface**: the menu is short: *Dashboard*, *Inbox*, then five task sections (*Firewalls*, *Findings*, *Compliance*, *Tools*, *Administration*), each with its pages as tabs above the content (tabs follow the user's role); a **Needs attention** list on the dashboard gathers what is waiting for a person (pending rule changes, accepted risks, overdue fixes, temporary rules, manual controls to attest, a failed analysis, stale API firewalls); **light / dark / automatic theme** (button under the menu, kept in the browser); a **menu for narrow screens** (phone, tablet); a skip link and visible keyboard focus
+- **Interface**: the menu is short: *Dashboard*, *Inbox*, then six task sections (*Firewalls*, *Findings*, *Compliance*, *Tools*, *Administration*, *Integrations*), each with its pages as tabs above the content (tabs follow the user's role); pages that go together share one tab (*Evolution*: trends, compare, against a reference; *Test a flow*: flow search, rule simulation). A **simple view** folds the occasional tabs behind *More*, the **expert view** shows them all (a choice per user). The **To do** block of the dashboard gathers what waits for a person (pending rule changes, accepted risks, overdue fixes, what is assigned to you, temporary rules, manual controls to attest, a failed analysis, stale API firewalls); **light / dark / automatic theme** and a **compact density** (buttons under the menu, kept in the browser); **Ctrl+K** to jump to a page or search; a **?** next to the main terms leads to the documentation; a **menu for narrow screens** (phone, tablet); a skip link and visible keyboard focus
+- **Cleanup**: dead rules, duplicates (including rules written twice), disabled and expired rules and objects to tidy, for every firewall on one page, with a CSV export
+- **Against a reference**: one firewall taken as the model (or the fleet average); the score, the findings and the kinds of findings of each other firewall against it
+- **Reports by audience**: the dashboard export and the scheduled reports for the technical team, management or an auditor; a **weekly digest** is set up in one click (*Notifications*)
+- **Discussion on a finding**: each tracked finding has a page with comments and a history (assignment, due date, status), and *Assign to me*
+- **Mentions**: `@username` in a comment on a finding tells that user (a notice in the *Inbox*, shown to scoped users too); assigning a finding tells the assignee
+- **Bulk actions**: tick findings in *Remediation* to take them, assign them, set a due date or a status in one go
+- **Recertification**: *Findings > Recertification*: the owners of the rules not reviewed for a while (12 months by default) are asked whether each rule is still needed; *Keep* counts as a review, *Remove* tells the people who run the firewall; start a campaign, remind and follow it on one page, with a CSV export
+- **Score targets** (admin): a maximum risk score per site, environment or for all firewalls (a site beats an environment, which beats the general one); the dashboard, the attention list and the weekly digest show the firewalls over their target
+- **Signed audit log**: Administration > Event log exports a period (366 days at most) as a ZIP (CSV, JSON lines, manifest with the SHA-256 of each file, **Ed25519 signature**, public key, `VERIFY.txt`); the application checks an archive (tampering is detected) and the signature can be verified with plain OpenSSL
+- **Graphics**: a score **gauge** with its target and a 30-day sparkline on the firewall page, a **zone flow map** on the dashboard (optional block), breadcrumbs, guided empty pages, sticky table headers with a remembered sort and clickable rows, a **bulk bar**, an **accent colour** for the organisation (Settings, kept readable in both themes), a symbol next to each severity so colour is never the only signal
+- **Teams and absence**: users can be grouped (assign to `team:name`, mention `@name`); between two dates a person's findings go to a delegate
+- **Notices by e-mail**: the notices of the Inbox can also be sent to the address given in *My account*, and to webhook / Slack / Teams channels
+- **Time limits**: days allowed to fix a finding by severity, proposed as the due date and measured (remediation page, weekly summary)
+- **Score targets with a deadline** and a trajectory (on track / late), a dashed target line on the sparkline
+- **Recertification reminders**: automatic reminders to the owners and an escalation to the people who run the firewall, a *Remind* button per owner
+- **Saved views**, a **preview** side panel and **keyboard shortcuts** (`j k x Enter p a ?`) in the lists
+- **Tamper-evident log**: each event is chained to the previous one (hash chain, checked on demand and in every signed export); **key rotation** with a registry of public keys; **RFC 3161 timestamp** of each export; **monthly signed export** sent by e-mail / webhook
+- **Health** page for the administrators (workers, notifications, backup, database, analyses, audit key)
+- **Accessibility**: reduced motion, high-contrast and forced-colours modes, focus kept in the side panel, labelled zone map
 - **Search**: one box (key `/`) over the pages of the application (Users, Compare...; only those the user may open), rules, NAT, findings, aliases and objects, accepted risks and remediation, limited to the firewalls the user may see
 - **Environments**: each firewall can be marked production, pre-production, staging or laboratory; the dashboard filters on it and shows the figures per environment
 - **Account review**: accounts idle for `PYFRC2G_INACTIVE_DAYS` days are flagged and can be disabled in one click (a disabled account cannot sign in nor use a token)
@@ -511,6 +530,9 @@ the firewalls (*Verify TLS certificates*, with the internal CA if needed); consi
 
 | PyFRC2G-Web (`web/`) | PyFRC2G engine (`engine/`) |
 |----------------------|----------------------------|
+| 1.9.x | 2.6.0 or later |
+| 1.8.x | 2.6.0 or later |
+| 1.7.x | 2.6.0 or later |
 | 1.6.x | 2.6.0 or later |
 | 1.5.x | 2.5.0 or later |
 | 1.4.x | 2.4.0 or later |

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "macros.html" import badge, data_table, empty_state, views_bar %}
+{% block title %}Cleanup{% endblock %}
+{% block content %}
+{{ views_bar("main.cleanup_overview") }}
+<div class="page-head"><div><h1>Cleanup {{ tip('cleanup') }}</h1>
+<div class="sub">Dead rules, duplicates and objects to tidy, on every firewall you can see. Remove them to shorten the rule list and the audit.</div></div>
+<div class="actions">{% if result.rows %}<a class="btn secondary" href="{{ url_for('main.cleanup_overview_csv', site=site or None, tag=tag or None) }}">Export CSV</a>{% endif %}</div></div>
+{% if sites or tags %}<form class="filters-bar section" method="get">
+  {% if sites %}<label for="f-site">Site</label><select id="f-site" name="site" data-autosubmit><option value="">All</option>{% for s in sites %}<option {{ 'selected' if s == site }}>{{ s }}</option>{% endfor %}</select>{% endif %}
+  {% if tags %}<label for="f-tag">Tag</label><select id="f-tag" name="tag" data-autosubmit><option value="">All</option>{% for t in tags %}<option {{ 'selected' if t == tag }}>{{ t }}</option>{% endfor %}</select>{% endif %}
+  <noscript><button class="btn small">Filter</button></noscript>
+</form>{% endif %}
+{% if not result.rows %}{{ empty_state("No analysis yet", "The cleanup candidates come from the stored analyses.", "Analyse a configuration file", url_for('main.uploads')) }}
+{% else %}
+{% set t = result.totals %}
+<div class="card"><div class="stat-row"><span><b>{{ t.total }}</b> candidate(s)</span><span><b>{{ t.dead }}</b> dead rule(s)</span><span><b>{{ t.duplicates }}</b> duplicate / shadowed</span><span><b>{{ t.disabled }}</b> disabled</span><span><b>{{ t.expired }}</b> expired temporary</span><span><b>{{ t.objects }}</b> object(s) to tidy</span></div>
+<div class="help">A <b>dead rule</b> had no traffic during the observation period (rule hit counters) or none recently. A <b>duplicate</b> is a rule another rule already covers, or the same rule written twice. Confirm with the owner before removing a rule.</div></div>
+<div class="table-wrap section"><table><thead><tr><th>Firewall</th><th>Site</th><th class="num">Rules</th><th class="num">Dead</th><th class="num">Duplicates</th><th class="num">Disabled</th><th class="num">Expired</th><th class="num">Objects</th><th class="num">Score gain</th><th></th></tr></thead><tbody>
+{% for r in result.rows %}<tr><td><a href="{{ url_for('main.gateway', name=r.name) }}">{{ r.name }}</a></td><td>{{ r.site or '—' }}</td><td class="num">{{ r.rules }}</td>
+<td class="num">{{ r.dead if (r.dead or r.counters) else '—' }}</td><td class="num">{{ r.duplicates }}</td><td class="num">{{ r.disabled }}</td><td class="num">{{ r.expired }}</td><td class="num">{{ r.objects }}</td><td class="num">{% if r.gain %}−{{ r.gain }}{% else %}0{% endif %}</td>
+<td class="nowrap"><a class="btn small secondary" href="{{ url_for('main.cleanup_plan', name=r.name) }}">Plan</a></td></tr>{% endfor %}</tbody></table></div>
+{% if not result.rows|selectattr("counters")|list %}<p class="help section">Dead rules are found from the hit counters: no analysis has them yet (API firewalls with counters, iptables / nftables with <code>-c</code>).</p>{% endif %}
+<div class="section"><nav class="seg" aria-label="List"><a href="{{ url_for('main.cleanup_overview', show='dead', site=site or None, tag=tag or None) }}" class="{{ 'on' if show == 'dead' }}">Dead rules ({{ result.dead|length }})</a><a href="{{ url_for('main.cleanup_overview', show='duplicates', site=site or None, tag=tag or None) }}" class="{{ 'on' if show == 'duplicates' }}">Duplicates ({{ result.duplicates|length }})</a></nav>
+{% set rows = result.dead if show == 'dead' else result.duplicates %}
+{% call(field, value) data_table("cleanup-rules", ["FIREWALL", "CATEGORY", "INTERFACE", "RULE ORDER", "RULE", "DETAIL"], rows, empty="Nothing to show.") %}{{ value }}{% endcall %}</div>
+{% endif %}
+{% endblock %}

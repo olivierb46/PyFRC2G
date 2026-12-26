@@ -217,13 +217,15 @@ def scope_options():
 
 
 def inbox_unread():
-    """Unread events of the in-app inbox for the signed-in user (0 for a user limited to some firewalls)."""
-    if g.get("user") is None or is_restricted():
+    """Unread items of the in-app inbox for the signed-in user: the events (not for a user limited to some
+    firewalls, the events name firewalls) and the notices addressed to them."""
+    if g.get("user") is None:
         return None
     if "inbox_unread" not in g:
-        from pyfrc2g_web import inbox
+        from pyfrc2g_web import inbox, notices
 
-        g.inbox_unread = inbox.unread(current_app.db, g.user["id"])
+        count = notices.unread(current_app.db, g.user)
+        g.inbox_unread = count if is_restricted() else count + inbox.unread(current_app.db, g.user["id"])
     return g.inbox_unread
 
 

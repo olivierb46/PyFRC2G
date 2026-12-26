@@ -1,11 +1,13 @@
 {% extends "base.html" %}
-{% from "macros.html" import badge, data_table %}
+{% from "macros.html" import badge, data_table, seg, empty_state, views_bar %}
 {% block title %}Compare{% endblock %}
 {% macro picker(name, current) %}
 <select id="{{ name }}" name="{{ name }}">{% for c in choices %}{% if c.analyses %}<optgroup label="{{ c.name }}">{% for an in c.analyses %}<option value="{{ c.name }}|{{ an.id }}" {{ 'selected' if current == c.name ~ '|' ~ an.id }}>#{{ an.id }} · {{ an.created }}{% if loop.first %} (latest){% endif %} · score {{ an.score }}</option>{% endfor %}</optgroup>{% endif %}{% endfor %}</select>
 {% endmacro %}
 {% block content %}
-<div class="page-head"><div><h1>Compare</h1>
+{{ views_bar("main.compare") }}
+{{ seg((("Trends", "main.trends"), ("Compare two analyses", "main.compare"), ("Against a reference", "main.reference")), "main.compare") }}
+<div class="page-head"><div><h1>Compare {{ tip('compare') }}</h1>
 <div class="sub">Two firewalls (e.g. CARP primary / secondary, pre-production / production) or two analyses of the same firewall (before / after a change). Rules, NAT rules and findings.</div></div></div>
 <form class="card" method="get">
   <div class="grid cols-2">
@@ -14,7 +16,7 @@
   </div>
   <div class="form-actions"><button class="btn">Compare</button>{% if a and b %} <a class="btn secondary" href="{{ url_for('main.compare', a=b, b=a) }}">Swap A and B</a>{% endif %}</div>
 </form>
-{% if not choices %}<div class="card empty section">No firewall analysed yet.</div>{% endif %}
+{% if not choices %}{{ empty_state("No firewall analysed yet", "Analyse at least one firewall to compare its analyses.", "Analyse a configuration file", url_for('main.uploads')) }}{% endif %}
 {% if result %}
 <div class="grid cols-4 section">
   <div class="card kpi"><span class="label">A · {{ result.label_a }}</span><span class="value">{{ result.a.risk.score if result.a.risk.score is not none else "—" }}</span><span class="muted small">{{ result.a.rules|length }} rules · {{ result.a.audit|length }} findings</span></div>

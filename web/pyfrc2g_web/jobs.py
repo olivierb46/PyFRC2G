@@ -799,7 +799,18 @@ class Scheduler:
         if self.db.get_meta("risk_reminder_day") == today:
             return
         self.db.set_meta("risk_reminder_day", today)
-        from pyfrc2g_web import changereview, compliance, exceptions, remediation, review, reviewplans
+        from pyfrc2g_web import (
+            auditexport,
+            changereview,
+            compliance,
+            exceptions,
+            notices,
+            prefs,
+            recertification,
+            remediation,
+            review,
+            reviewplans,
+        )
 
         for name, task in (("accepted risk reminder", lambda: exceptions.remind(self.db, self.reminder_days)),
                            ("accepted risk expiry", lambda: exceptions.expire(self.db, self.runner)),
@@ -808,6 +819,10 @@ class Scheduler:
                            ("remediation reminder", lambda: remediation.remind(self.db)),
                            ("review plan reminder", lambda: reviewplans.remind(self.db)),
                            ("change validation reminder", lambda: changereview.remind(self.db)),
+                           ("delegation", lambda: prefs.apply_delegation(self.db)),
+                           ("recertification reminder", lambda: recertification.auto_remind(self.db, notices,
+                                                                                             "/recertify")),
+                           ("signed audit export", lambda: auditexport.scheduled(self.db)),
                            ("compliance history", lambda: (compliance.migrate_legacy(self.db),
                                                            compliance.snapshot(self.db)))):
             try:

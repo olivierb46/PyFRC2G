@@ -1,7 +1,10 @@
 {% extends "base.html" %}
+{% from "macros.html" import seg, empty_state, views_bar %}
 {% block title %}Trends{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Trends</h1>
+{{ views_bar("main.trends") }}
+{{ seg((("Trends", "main.trends"), ("Compare two analyses", "main.compare"), ("Against a reference", "main.reference")), "main.trends") }}
+<div class="page-head"><div><h1>Trends {{ tip('score') }}</h1>
 <div class="sub">Evolution of each firewall over its stored analyses: risk score, findings and overly permissive rules (any → any checks).</div></div></div>
 <form class="filters-bar section" method="get">
   <label for="f-fw">Firewall</label><select id="f-fw" name="firewall" data-autosubmit><option value="">All</option>{% for n in names %}<option {{ 'selected' if n == wanted }}>{{ n }}</option>{% endfor %}</select>
@@ -23,5 +26,5 @@
     <div><h3>Rules</h3>{{ charts.value_line(it.points, 'rules', 'Rules') }}</div>
   </div>
 </div>
-{% else %}<div class="card empty">No analysis yet.</div>{% endfor %}
+{% else %}{{ empty_state("No analysis yet", "The trends are drawn from the stored analyses: analyse a firewall twice to see how it moves.", "Go to the dashboard", url_for('main.dashboard')) }}{% endfor %}
 {% endblock %}

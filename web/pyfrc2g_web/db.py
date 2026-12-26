@@ -104,6 +104,26 @@ CREATE TABLE IF NOT EXISTS remediations (
     id INTEGER PRIMARY KEY, gateway TEXT NOT NULL, check_name TEXT NOT NULL, rule_key TEXT NOT NULL,
     severity TEXT, summary_enc BLOB, assignee TEXT, due TEXT, status TEXT NOT NULL DEFAULT 'open', note_enc BLOB,
     created TEXT, created_by TEXT, updated TEXT, fixed TEXT, UNIQUE (gateway, check_name, rule_key));
+CREATE TABLE IF NOT EXISTS remediation_comments (
+    id INTEGER PRIMARY KEY, remediation_id INTEGER NOT NULL, username TEXT NOT NULL, created TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'comment', body_enc BLOB NOT NULL);
+CREATE INDEX IF NOT EXISTS remediation_comments_item ON remediation_comments(remediation_id);
+CREATE TABLE IF NOT EXISTS teams (name TEXT PRIMARY KEY, created TEXT);
+CREATE TABLE IF NOT EXISTS team_members (team TEXT NOT NULL, username TEXT NOT NULL, PRIMARY KEY (team, username));
+CREATE TABLE IF NOT EXISTS saved_views (
+    id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, endpoint TEXT NOT NULL, name TEXT NOT NULL, query TEXT NOT NULL,
+    shared INTEGER NOT NULL DEFAULT 0, created TEXT);
+CREATE TABLE IF NOT EXISTS notices (
+    id INTEGER PRIMARY KEY, username TEXT NOT NULL, created TEXT NOT NULL, kind TEXT NOT NULL, text_enc BLOB NOT NULL,
+    url TEXT, by_user TEXT, read INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS notices_user ON notices(username, read);
+CREATE TABLE IF NOT EXISTS recertifications (
+    id INTEGER PRIMARY KEY, gateway TEXT NOT NULL, rule_key TEXT NOT NULL, rule_enc BLOB, owner TEXT NOT NULL,
+    requested TEXT NOT NULL, requested_by TEXT, status TEXT NOT NULL DEFAULT 'pending', decided TEXT, decided_by TEXT,
+    comment_enc BLOB);
+CREATE INDEX IF NOT EXISTS recertifications_gateway ON recertifications(gateway, status);
+CREATE UNIQUE INDEX IF NOT EXISTS recertifications_pending ON recertifications(gateway, rule_key)
+    WHERE status = 'pending';
 CREATE TABLE IF NOT EXISTS review_plans (
     id INTEGER PRIMARY KEY, gateway TEXT, scope TEXT, title_enc BLOB NOT NULL, owner TEXT, period_days INTEGER NOT NULL,
     next_due TEXT NOT NULL, last_done TEXT, last_by TEXT, note_enc BLOB, enabled INTEGER NOT NULL DEFAULT 1,
@@ -116,7 +136,17 @@ USERS_V2 = ("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT UNIQUE NO
 RUN_COLUMNS = frozenset({"kind", "label", "status", "user_id", "queued", "started", "finished",
                          "exit_code", "gateways", "log_enc"})
 # Columns added after the first release: (table, column, definition).
-MIGRATIONS = (("gateways", "ciso_evidence_id", "TEXT"), ("gateways", "ciso_folder_id", "TEXT"),
+_EVENT_LOCK = threading.Lock()
+
+
+def event_hash(previous, time_, username, action, detail):
+    """The hash chained to an event: SHA-256 of the previous hash and of the fields (see eventchain.py)."""
+    text = "\x1f".join((previous or "", time_ or "", username or "", action or "", detail or ""))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+MIGRATIONS = (("events", "prev_hash", "TEXT"), ("events", "hash", "TEXT"),
+              ("gateways", "ciso_evidence_id", "TEXT"), ("gateways", "ciso_folder_id", "TEXT"),
               ("gateways", "options_enc", "BLOB"),
               # Firewall scope of a user: JSON {"sites": [], "tags": [], "firewalls": []}, NULL = all.
               ("users", "scope", "TEXT"),
@@ -184,7 +214,10 @@ DEFAULT_SETTINGS = {
     # and the names switched off.
     "frameworks": [], "framework_scope": {}, "framework_disabled": [],
     # Name and logo of the organisation, shown on the PDF reports (see branding.py).
-    "org_name": "", "org_logo": "", "org_logo_type": "png",
+    "sla_days": {"CRITICAL": 7, "HIGH": 30, "MEDIUM": 90, "LOW": 0},
+    "recert_remind_days": 7, "recert_escalate_days": 14,
+    "tsa_url": "", "audit_export_enabled": False, "audit_export_recipients": "", "audit_export_channel": "",
+    "org_name": "", "org_accent": "", "org_logo": "", "org_logo_type": "png",
     # Rules not reviewed for this many months are "overdue" in the rule review page (0 = no review).
     "review_months": 12,
     # Maintenance windows (see windows.py) applying to the firewalls without their own; empty = no control.
@@ -297,9 +330,12 @@ class Database:
 
     def add_event(self, username, action, detail=""):
         record = {"time": now(), "username": username or "-", "action": action, "detail": detail}
-        with self._conn() as c:
-            c.execute("INSERT INTO events (time, username, action, detail) VALUES (?, ?, ?, ?)",
-                      (record["time"], record["username"], action, detail))
+        with _EVENT_LOCK, self._conn() as c:  # One at a time: each event is chained to the previous one.
+            last = c.execute("SELECT hash FROM events ORDER BY id DESC LIMIT 1").fetchone()
+            previous = (last[0] if last and last[0] else "")
+            c.execute("INSERT INTO events (time, username, action, detail, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?)",
+                      (record["time"], record["username"], action, detail, previous,
+                       event_hash(previous, record["time"], record["username"], action, detail)))
         if self.on_event:
             try:
                 self.on_event(record)
@@ -878,6 +914,195 @@ class Database:
             if status is not None:
                 c.execute("UPDATE remediations SET status=?, fixed=? WHERE id=?", (status, fixed, remediation_id))
             c.execute("UPDATE remediations SET updated=? WHERE id=?", (now(), remediation_id))
+
+    def add_remediation_comment(self, remediation_id, username, body, kind="comment"):
+        """Add a comment ("comment") or a line of the history ("event": assigned, status changed...) to a tracked
+        finding. Return its id."""
+        with self._conn() as c:
+            return c.execute("INSERT INTO remediation_comments (remediation_id, username, created, kind, body_enc) "
+                             "VALUES (?, ?, ?, ?, ?)",
+                             (remediation_id, username, now(), kind, self.cipher.encrypt(body))).lastrowid
+
+    def remediation_comments(self, remediation_id):
+        """The comments and history lines of a tracked finding, oldest first."""
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM remediation_comments WHERE remediation_id=? ORDER BY id",
+                             (remediation_id,)).fetchall()
+        return [dict(id=r["id"], username=r["username"], created=r["created"], kind=r["kind"],
+                     body=self.cipher.decrypt(r["body_enc"]).decode()) for r in rows]
+
+    def remediation_comment_counts(self):
+        """{remediation id: number of comments (history lines not counted)}."""
+        with self._conn() as c:
+            return {r[0]: r[1] for r in c.execute(
+                "SELECT remediation_id, COUNT(*) FROM remediation_comments WHERE kind='comment' "
+                "GROUP BY remediation_id")}
+
+    # ------------------------------------------------------------------ notices (what is addressed to one user)
+
+    def add_notice(self, username, kind, text, url="", by=""):
+        """A message for one user (a mention, an assignment, a recertification request); it shows in their inbox."""
+        url = url if url.startswith("/") and not url.startswith("//") else ""  # A link inside the application only.
+        with self._conn() as c:
+            return c.execute("INSERT INTO notices (username, created, kind, text_enc, url, by_user) "
+                             "VALUES (?, ?, ?, ?, ?, ?)",
+                             (username.lower(), now(), kind, self.cipher.encrypt(text), url, by)).lastrowid
+
+    def notices(self, username, limit=100):
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM notices WHERE username=? ORDER BY id DESC LIMIT ?",
+                             (username.lower(), limit)).fetchall()
+        return [dict(id=r["id"], created=r["created"], kind=r["kind"], url=r["url"], by=r["by_user"],
+                     unread=not r["read"], text=self.cipher.decrypt(r["text_enc"]).decode()) for r in rows]
+
+    def count_notices(self, username):
+        with self._conn() as c:
+            return c.execute("SELECT COUNT(*) FROM notices WHERE username=? AND read=0",
+                             (username.lower(),)).fetchone()[0]
+
+    def read_notices(self, username):
+        with self._conn() as c:
+            c.execute("UPDATE notices SET read=1 WHERE username=? AND read=0", (username.lower(),))
+        self.prune_notices()
+
+    def prune_notices(self, days=90):
+        cutoff = datetime.fromtimestamp(time.time() - days * 86400).strftime("%Y-%m-%d %H:%M:%S")
+        with self._conn() as c:
+            c.execute("DELETE FROM notices WHERE read=1 AND created < ?", (cutoff,))
+
+    # ------------------------------------------------------------------ recertification of rules
+
+    def _recert(self, row):
+        item = dict(row)
+        blob, comment = item.pop("rule_enc"), item.pop("comment_enc")
+        item["rule"] = self.cipher.decrypt(blob).decode() if blob else ""
+        item["comment"] = self.cipher.decrypt(comment).decode() if comment else ""
+        return item
+
+    def recertifications(self, gateways=None, status=None, owner=None):
+        """The recertification requests (of the given firewall names, status, owner), newest first."""
+        query, args = "SELECT * FROM recertifications", []
+        where = []
+        if status:
+            where.append("status=?")
+            args.append(status)
+        if owner:
+            where.append("lower(owner)=?")
+            args.append(owner.lower())
+        if where:
+            query += " WHERE " + " AND ".join(where)
+        with self._conn() as c:
+            rows = c.execute(query + " ORDER BY id DESC", args).fetchall()
+        items = [self._recert(r) for r in rows]
+        return items if gateways is None else [i for i in items if i["gateway"] in set(gateways)]
+
+    def recertification(self, recert_id):
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM recertifications WHERE id=?", (recert_id,)).fetchone()
+        return self._recert(row) if row else None
+
+    def add_recertification(self, gateway, rule_key, rule, owner, username):
+        """Ask the owner to recertify a rule. Return the id, or None when a request is already pending."""
+        with self._conn() as c:
+            cursor = c.execute("INSERT INTO recertifications (gateway, rule_key, rule_enc, owner, requested, "
+                               "requested_by) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                               (gateway, rule_key, self.cipher.encrypt(rule), owner, now(), username))
+            return cursor.lastrowid if cursor.rowcount else None
+
+    def decide_recertification(self, recert_id, status, username, comment=""):
+        with self._conn() as c:
+            c.execute("UPDATE recertifications SET status=?, decided=?, decided_by=?, comment_enc=? WHERE id=?",
+                      (status, now(), username, self.cipher.encrypt(comment) if comment else None, recert_id))
+
+    # ------------------------------------------------------------------ secrets, event log by period
+
+    def get_secret(self, key):
+        """A value kept encrypted in the meta table (None when absent)."""
+        with self._conn() as c:
+            row = c.execute("SELECT value_enc FROM meta WHERE key=?", (key,)).fetchone()
+        return self.cipher.decrypt(row[0]).decode() if row and row[0] else None
+
+    def set_secret(self, key, value):
+        with self._conn() as c:
+            c.execute("INSERT INTO meta (key, value_enc) VALUES (?, ?) "
+                      "ON CONFLICT(key) DO UPDATE SET value_enc=excluded.value_enc", (key, self.cipher.encrypt(value)))
+
+    def events_between(self, start, end, limit=500000):
+        """The events whose time is from `start` to `end` (both 'YYYY-MM-DD HH:MM:SS', inclusive), oldest first."""
+        with self._conn() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM events WHERE time >= ? AND time <= ? ORDER BY id LIMIT ?",
+                                               (start, end, limit))]
+
+    def event_rows(self, after_id=0, batch=5000):
+        """Every event after `after_id`, oldest first, in batches (a generator): used to check the chain."""
+        while True:
+            with self._conn() as c:
+                rows = [dict(r) for r in c.execute("SELECT * FROM events WHERE id > ? ORDER BY id LIMIT ?",
+                                                   (after_id, batch))]
+            if not rows:
+                return
+            yield from rows
+            after_id = rows[-1]["id"]
+
+    def event(self, event_id):
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
+        return dict(row) if row else None
+
+    # ------------------------------------------------------------------ teams
+
+    def teams(self):
+        """{team name: [member user names]}."""
+        with self._conn() as c:
+            result = {r[0]: [] for r in c.execute("SELECT name FROM teams ORDER BY lower(name)")}
+            for team, username in c.execute("SELECT team, username FROM team_members ORDER BY lower(username)"):
+                result.setdefault(team, []).append(username)
+        return result
+
+    def save_team(self, name, members):
+        with self._conn() as c:
+            c.execute("INSERT INTO teams (name, created) VALUES (?, ?) ON CONFLICT(name) DO NOTHING", (name, now()))
+            c.execute("DELETE FROM team_members WHERE team=?", (name,))
+            for username in members:
+                c.execute("INSERT OR IGNORE INTO team_members (team, username) VALUES (?, ?)", (name, username))
+
+    def delete_team(self, name):
+        with self._conn() as c:
+            c.execute("DELETE FROM team_members WHERE team=?", (name,))
+            c.execute("DELETE FROM teams WHERE name=?", (name,))
+
+    def user_teams(self, username):
+        with self._conn() as c:
+            return [r[0] for r in c.execute("SELECT team FROM team_members WHERE lower(username)=lower(?)",
+                                            (username,))]
+
+    # ------------------------------------------------------------------ saved views
+
+    def saved_views(self, user_id, endpoint=None):
+        """The views of the user and the shared ones, oldest first."""
+        query = ("SELECT v.*, u.username AS owner FROM saved_views v JOIN users u ON u.id = v.user_id "
+                 "WHERE (v.user_id=? OR v.shared=1)")
+        args = [user_id]
+        if endpoint:
+            query += " AND v.endpoint=?"
+            args.append(endpoint)
+        with self._conn() as c:
+            return [dict(r) for r in c.execute(query + " ORDER BY v.id", args)]
+
+    def saved_view(self, view_id):
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM saved_views WHERE id=?", (view_id,)).fetchone()
+        return dict(row) if row else None
+
+    def add_saved_view(self, user_id, endpoint, name, query, shared):
+        with self._conn() as c:
+            return c.execute("INSERT INTO saved_views (user_id, endpoint, name, query, shared, created) "
+                             "VALUES (?, ?, ?, ?, ?, ?)", (user_id, endpoint, name, query, int(bool(shared)),
+                                                           now())).lastrowid
+
+    def delete_saved_view(self, view_id):
+        with self._conn() as c:
+            c.execute("DELETE FROM saved_views WHERE id=?", (view_id,))
 
     # ------------------------------------------------------------------ periodic review plans
 

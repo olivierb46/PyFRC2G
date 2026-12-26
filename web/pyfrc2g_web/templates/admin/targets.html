@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, trajectory %}
+{% block title %}Score targets{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Score targets {{ tip('targets') }}</h1>
+<div class="sub">The risk score a firewall must stay under (0 = nothing found, 100 = worst). The most specific target wins: the site, else the environment, else all firewalls. A firewall over its target shows in the dashboard, the <i>To do</i> list and the weekly digest.</div></div></div>
+<form class="card" method="post">{{ csrf() }}
+  <datalist id="t-sites">{% for s in sites %}<option value="{{ s }}">{% endfor %}</datalist><datalist id="t-envs">{% for e in environments %}<option value="{{ e }}">{% endfor %}</datalist>
+  <div class="table-wrap"><table><thead><tr><th>Applies to</th><th>Name</th><th>Score must stay under</th><th>By (optional)</th></tr></thead><tbody>
+  {% set rows = rules + ([{"kind": "", "name": "", "target": "", "by": ""}] * 2) %}
+  {% if not (rules|selectattr("kind", "equalto", "all")|list) %}{% set rows = [{"kind": "all", "name": "", "target": "", "by": ""}] + rows %}{% endif %}
+  {% for r in rows %}<tr><td><select name="kind" aria-label="Applies to">{% if not r.kind %}<option value="">choose…</option>{% endif %}{% for key, label in kinds %}<option value="{{ key }}" {{ 'selected' if key == r.kind }}>{{ label }}</option>{% endfor %}</select></td>
+  <td><input type="text" name="name" value="{{ r.name }}" maxlength="64" list="{{ 't-sites' if r.kind == 'site' else 't-envs' }}" placeholder="{{ 'all firewalls' if r.kind == 'all' else 'a site or an environment' }}" aria-label="Name"></td>
+  <td><input type="number" name="target" value="{{ r.target }}" min="0" max="100" class="w-sm" aria-label="Target"></td>
+  <td><input type="date" name="by" value="{{ r.by or '' }}" aria-label="Deadline"></td></tr>{% endfor %}</tbody></table></div>
+  <div class="help">Leave a row empty to remove it. Environment names are those of the firewall settings (production, staging…).</div>
+  <div class="form-actions"><button class="btn">Save</button></div>
+</form>
+{% if status %}<div class="section"><h2>Where you stand</h2><div class="table-wrap"><table><thead><tr><th>Firewall</th><th>Target from</th><th class="num">Score</th><th class="num">Target</th><th>By</th><th></th></tr></thead><tbody>
+{% for r in status %}<tr><td><a href="{{ url_for('main.gateway', name=r.name) }}">{{ r.name }}</a></td><td class="muted">{{ r.why }}</td><td class="num">{{ r.score }}</td><td class="num">{{ r.target }}</td><td>{{ trajectory(r.trajectory) }}</td><td>{% if r.over %}<span class="badge HIGH">over by {{ r.margin }}</span>{% else %}<span class="badge ok">within target</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
+{% endblock %}

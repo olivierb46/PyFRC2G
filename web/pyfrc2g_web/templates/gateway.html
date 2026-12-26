@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf, badge, level_badge, data_table, runs_table %}
+{% from "macros.html" import csrf, badge, level_badge, data_table, runs_table, crumbs, trajectory %}
 {% block title %}{{ gw.name }}{% endblock %}
 {% set rule_fields = ["RULE ORDER", "GATEWAY", "ACTION", "SOURCE", "DESTINATION", "PROTOCOL", "PORT", "COMMENT", "IP VERSION", "DIRECTION", "DISABLED", "AUTOMATIC"] %}
 {% set counts = {
@@ -7,6 +7,7 @@
   "changes": (data.changes|length if data.changes is not none else None) if data else None,
   "nat": data.nat|length if data else 0, "usage": data.hits|length if data else 0} %}
 {% block content %}
+{{ crumbs((("Dashboard", url_for('main.dashboard')), (gw.name, None))) }}
 <div class="page-head">
   <div>
     <h1>{{ gw.name }}</h1>
@@ -37,8 +38,10 @@
 
 {% if tab == "overview" %}
 <div class="grid cols-4">
-  <div class="card kpi"><span class="label">Risk score</span><span class="value">{{ data.risk.score if data.risk.score is not none else "—" }}</span>
-    <span>{{ level_badge(data.risk.level) }}{% if data.risk.delta is not none %} <span class="muted small">{{ "%+d"|format(data.risk.delta) }} since previous</span>{% endif %}</span></div>
+  <div class="card kpi gauge-card"><span class="label">Risk score {{ tip('score') }}</span>{{ charts.gauge(data.risk.score, data.risk.level, score_target[0]) }}
+    <span>{{ level_badge(data.risk.level) }}{% if data.risk.delta is not none %} <span class="muted small">{{ "%+d"|format(data.risk.delta) }} since previous</span>{% endif %}</span>
+    {% if score_target[0] is not none %}<span class="small {{ 'over' if data.risk.score is not none and data.risk.score > score_target[0] }}">Target {{ score_target[0] }} ({{ score_target[1] }}){% if data.risk.score is not none and data.risk.score > score_target[0] %}: <b>over by {{ data.risk.score - score_target[0] }}</b>{% endif %}</span>{{ trajectory(score_target[2]) }}{% endif %}
+    {{ charts.sparkline(history[-30:], target=score_target[0]) }}</div>
   <div class="card kpi"><span class="label">Rules</span><span class="value">{{ data.rules|length }}</span><span class="muted small">{{ data.interfaces|length }} interface(s)</span></div>
   <div class="card kpi {{ 'bad' if data.severities.get('CRITICAL') }}"><span class="label">Findings</span><span class="value">{{ data.audit|length }}</span><span class="muted small">{{ data.severities.get('CRITICAL', 0) }} critical · {{ data.severities.get('HIGH', 0) }} high{% if data.accepted %} · {{ data.accepted|length }} accepted{% endif %}</span></div>
   <div class="card kpi"><span class="label">Changes</span><span class="value">{{ data.changes|length if data.changes is not none else "—" }}</span><span class="muted small">{{ "since the previous analysis" if data.changes is not none else "first analysis" }}</span></div>
@@ -96,16 +99,17 @@
 </form></details>
 {% endif %}
 {% if can('analyse') and data.audit %}
-<details class="card section"><summary><b>Assign a finding</b> <span class="muted">(somebody fixes it by a date; the next analyses confirm the fix)</span></summary>
+<details class="card section"><summary><b>Assign findings</b> <span class="muted">(somebody fixes them by a date; the next analyses confirm the fix)</span></summary>
 <form method="post" action="{{ url_for('main.track_finding', name=gw.name) }}">{{ csrf() }}<input type="hidden" name="analysis_id" value="{{ analysis.id }}">
-  <label for="trk-finding">Finding</label>
-  <select id="trk-finding" name="finding">{% for f in data.audit %}<option value="{{ loop.index0 }}">{{ f.SEVERITY }} · {{ f.CHECK }} · #{{ f["RULE ORDER"] }} {{ f.GATEWAY }} · {{ f.RULE[:90] }}</option>{% endfor %}</select>
+  <p class="help">Tick one or several findings; they all get the same assignee, due date and note.</p>
+  <div class="table-wrap pick-list"><table id="trk-table"><thead><tr><th><input type="checkbox" data-check-all="trk-table" aria-label="Select all"></th><th>Severity</th><th>Check</th><th>Rule</th></tr></thead>
+  <tbody>{% for f in data.audit %}<tr><td><input type="checkbox" name="finding" value="{{ loop.index0 }}" aria-label="Select {{ f.CHECK }} #{{ f['RULE ORDER'] }}"></td><td>{{ badge(f.SEVERITY) }}</td><td>{{ f.CHECK }}</td><td>#{{ f["RULE ORDER"] }} {{ f.GATEWAY }} · {{ f.RULE[:90] }}</td></tr>{% endfor %}</tbody></table></div>
   <div class="grid cols-2">
     <div><label for="trk-assignee">Assigned to <span class="muted">(empty = you)</span></label><input type="text" id="trk-assignee" name="assignee" maxlength="64" list="trk-people"></div>
     <div><label for="trk-due">Due date <span class="muted">(optional)</span></label><input type="date" id="trk-due" name="due"></div>
   </div>
   <label for="trk-note">Note <span class="muted">(optional)</span></label><input type="text" id="trk-note" name="note" maxlength="500">
-  <div class="form-actions"><button class="btn">Assign</button> <a class="btn secondary" href="{{ url_for('main.remediation_list') }}">Follow-up</a></div>
+  <div class="form-actions"><button class="btn">Assign the ticked findings</button> <a class="btn secondary" href="{{ url_for('main.remediation_list') }}">Follow-up</a></div>
 </form></details>
 {% endif %}
 {% if data.accepted %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf %}
+{% from "macros.html" import csrf, empty_state %}
 {% block title %}Configuration files{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Configuration files</h1><div class="sub">Files are stored encrypted; analyses run in a private temporary directory deleted afterwards.</div></div></div>
@@ -32,5 +32,5 @@
 {% if uploads %}<div class="table-wrap"><table><thead><tr><th>#</th><th>File</th><th>Format</th><th class="num">Size</th><th>By</th><th>Date</th><th></th></tr></thead><tbody>
 {% for u in uploads %}<tr><td>{{ u.id }}</td><td>{{ u.filename }}</td><td>{{ u.format }}</td><td class="num">{{ (u.size / 1024)|round(1) }} KB</td><td class="muted">{{ u.username or "—" }}</td><td class="muted nowrap">{{ u.created }}</td>
 <td>{% if can('analyse') %}<form class="inline" method="post" action="{{ url_for('main.reanalyse_upload', upload_id=u.id) }}">{{ csrf() }}<button class="btn small secondary">Analyse again</button></form>{% endif %}</td></tr>{% endfor %}
-</tbody></table></div>{% else %}<div class="card empty">No file uploaded yet.</div>{% endif %}</div>
+</tbody></table></div>{% else %}{{ empty_state("No file yet", "Upload the configuration of a firewall (config.xml, a FortiGate backup, iptables-save, nft list...) with the form above: the analysis starts right away.") }}{% endif %}</div>
 {% endblock %}

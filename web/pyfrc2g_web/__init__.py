@@ -15,7 +15,7 @@ import os
 import sys
 from datetime import timedelta
 
-__version__ = "1.6.0"
+__version__ = "1.9.0"
 MIN_ENGINE_VERSION = (2, 6, 0)
 ENGINE_URL = "git+https://github.com/olivierb46/PyFRC2G.git@v2.6.0#subdirectory=engine"
 
@@ -77,6 +77,7 @@ def create_app(data_dir=None, start_workers=True):
         audit,
         charts,
         filters,
+        glossary,
         loginguard,
         navigation,
         notify,
@@ -144,7 +145,7 @@ def create_app(data_dir=None, start_workers=True):
     app.jinja_env.globals.update(csrf_token=security.csrf_token, charts=charts, version=__version__,
                                  engine_version=engine_version, can=security.can,
                                  is_restricted=access.is_restricted, pending_changes=access.pending_changes,
-                                 nav_model=lambda: navigation.model(access.pending_changes()),
+                                 nav_model=navigation.current_model, ui_mode=navigation.current_mode, tip=glossary.tip,
                                  inbox_unread=access.inbox_unread, known_tags=access.known_tags,
                                  scope_options=access.scope_options)
     filters.register(app)

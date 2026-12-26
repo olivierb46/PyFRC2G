@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf, badge %}
+{% from "macros.html" import csrf, badge, empty_state, views_bar %}
 {% block title %}Change review{% endblock %}
 {% block content %}
+{{ views_bar("main.change_review") }}
 <div class="page-head"><div><h1>Change review</h1>
 <div class="sub">Every rule added, modified or removed since the previous analysis waits here until somebody <b>validates</b> it (with the change ticket) or <b>rejects</b> it (an unauthorised change to revert). The first analysis of a firewall is the starting point: nothing to validate. Pending for {{ overdue_days }} days or more, a change is overdue and reminded.</div></div></div>
 <div class="card">
@@ -36,5 +37,5 @@
     <button class="btn secondary" name="decision" value="reject" title="Unauthorised change: to revert on the firewall">Reject (to revert)</button></div>
 </div>{% endif %}
 </form>
-{% else %}<div class="card empty section">{{ "No change to validate." if status == "pending" else "Nothing to show." }}</div>{% endif %}
+{% else %}{{ empty_state("No change to validate" if status == "pending" else "Nothing to show", "Every rule added, modified or removed between two analyses waits here until somebody validates or rejects it." if status == "pending" else "No change has this status.") }}{% endif %}
 {% endblock %}

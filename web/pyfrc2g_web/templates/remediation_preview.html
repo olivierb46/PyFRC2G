@@ -1,0 +1,12 @@
+{% from "macros.html" import badge %}
+<div class="rule-detail" data-drawer-title="{{ i.check_name }}">
+  <h2>{{ badge(i.severity) }} {{ i.check_name }}</h2>
+  <p class="rule-line"><a href="{{ url_for('main.gateway', name=i.gateway, tab='audit') }}">{{ i.gateway }}</a> · <span class="mono">{{ i.summary }}</span></p>
+  <dl class="kv"><dt>Status</dt><dd>{{ labels[i.status] }}{% if i.overdue %} <span class="badge CRITICAL">overdue</span>{% endif %}</dd>
+  <dt>Assigned to</dt><dd>{{ i.assignee or "nobody" }}</dd><dt>Due</dt><dd>{{ i.due or "no date" }}</dd><dt>Open for</dt><dd>{{ i.age if i.age is not none else "-" }} day(s)</dd></dl>
+  {% if i.note %}<h3>Note</h3><p>{{ i.note }}</p>{% endif %}
+  <h3>Latest in the discussion</h3>
+  {% if comments %}<ul class="plain">{% for c in comments %}<li><b>{{ c.username }}</b> <span class="muted small">{{ c.created[:16] }}</span><br>{% if c.kind == "event" %}<i>{{ c.body }}</i>{% else %}{{ c.body|mentions }}{% endif %}</li>{% endfor %}</ul>
+  {% else %}<p class="muted">Nothing yet.</p>{% endif %}
+  <p><a class="btn" href="{{ url_for('main.remediation_item', item_id=i.id) }}">Open the full page</a></p>
+</div>

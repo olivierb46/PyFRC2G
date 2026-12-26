@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, badge, seg, empty_state %}
+{% block title %}Against a reference{% endblock %}
+{% block content %}
+{{ seg((("Trends", "main.trends"), ("Compare two analyses", "main.compare"), ("Against a reference", "main.reference")), "main.reference") }}
+<div class="page-head"><div><h1>Against a reference {{ tip('reference') }}</h1>
+<div class="sub">Take a firewall as the model (or the average of the fleet) and see how the others differ: risk score, findings, and the kinds of findings they have more of.</div></div></div>
+<form class="filters-bar card section" method="get">
+  <label for="f-ref">Reference</label>
+  <select id="f-ref" name="reference" data-autosubmit><option value="">The average of the fleet</option>{% for n in names %}<option {{ 'selected' if n == chosen }}>{{ n }}</option>{% endfor %}</select>
+  <noscript><button class="btn small">Compare</button></noscript>
+</form>
+{% if can('manage') and chosen != saved %}<form class="inline section" method="post">{{ csrf() }}<input type="hidden" name="reference" value="{{ chosen }}"><button class="btn small secondary">Keep {{ chosen or 'the fleet average' }} as the reference for everybody</button></form>{% endif %}
+{% if result.missing %}<div class="card empty section">The reference has no analysis yet.</div>
+{% elif not result.rows %}{{ empty_state("Nothing to compare", "Analyse at least two firewalls: each one is then compared with the reference.", "Analyse a configuration file", url_for('main.uploads')) }}
+{% else %}
+{% set r = result.reference %}
+<div class="card section"><div class="stat-row"><span>Reference <b>{{ r.name }}</b></span><span>Score <b>{{ r.score if r.score is not none else '—' }}</b></span><span>Findings <b>{{ r.findings }}</b></span><span>Critical <b>{{ r.critical }}</b></span><span>High <b>{{ r.high }}</b></span><span>Rules <b>{{ r.rules }}</b></span></div>
+<div class="help">A lower risk score is better: <span class="delta down">−</span> is better than the reference, <span class="delta up">+</span> is worse.</div></div>
+{% macro delta(value) %}{% if value is none %}<span class="muted">—</span>{% elif value > 0 %}<span class="delta up">+{{ value }}</span>{% elif value < 0 %}<span class="delta down">{{ value }}</span>{% else %}<span class="delta same">=</span>{% endif %}{% endmacro %}
+<div class="table-wrap section"><table><thead><tr><th>Firewall</th><th>Site</th><th class="num">Score</th><th class="num">vs reference</th><th class="num">Findings</th><th class="num">vs reference</th><th class="num">Critical</th><th>More than the reference</th><th>Fewer than the reference</th></tr></thead><tbody>
+{% for row in result.rows %}<tr><td><a href="{{ url_for('main.gateway', name=row.name) }}">{{ row.name }}</a></td><td>{{ row.site or '—' }}</td>
+<td class="num">{{ row.score if row.score is not none else '—' }}</td><td class="num">{{ delta(row.delta) }}</td><td class="num">{{ row.findings }}</td><td class="num">{{ delta(row.delta_findings) }}</td><td class="num">{{ row.critical }}</td>
+<td class="small">{% for check, n in row.more %}<span class="badge">{{ check }} +{{ n }}</span> {% else %}<span class="muted">—</span>{% endfor %}</td>
+<td class="small">{% for check, n in row.fewer %}<span class="badge ok">{{ check }} −{{ n }}</span> {% else %}<span class="muted">—</span>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
+{% endif %}
+{% endblock %}

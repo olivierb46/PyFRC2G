@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% from "macros.html" import badge %}
+{% from "macros.html" import badge, seg %}
 {% block title %}Flow search{% endblock %}
 {% block content %}
+{{ seg((("Does a flow pass?", "main.flows"), ("What if I add a rule?", "main.simulate_rule")), "main.flows") }}
 <div class="page-head"><div><h1>Flow search</h1>
 <div class="sub">Can A reach B? The rules of each interface are read in order: the first rule covering the whole flow decides.</div></div></div>
 <form class="card" method="get">

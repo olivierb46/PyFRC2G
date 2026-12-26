@@ -58,7 +58,8 @@ EVENTS = (("critical", "New critical finding"), ("high", "New high finding"),
           ("drift", "Risk score rise"), ("permissive", "New permissive rule (any)"),
           ("failed", "Analysis failed"), ("stale", "Analysis too old"),
           ("window", "Change outside the maintenance window"), ("attack", "Account under attack (sign-in)"),
-          ("review", "Rule changes to validate"), ("temporary", "Temporary rule expired"))
+          ("review", "Rule changes to validate"), ("temporary", "Temporary rule expired"),
+          ("notice", "Mention, assignment or recertification request"))
 SEVERITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 SLACK_HOSTS = ("hooks.slack.com",)
 TEAMS_SUFFIXES = (".webhook.office.com", ".logic.azure.com", ".powerplatform.com", ".office.com")
@@ -750,6 +751,14 @@ def digest_lines(db, gateways, today=None, days=7):
             lines += [f"  {clean(gw['name'], 60)}: {gw['score']} ({delta:+d}), {gw.get('critical') or 0} critical"
                       for delta, gw in items]
             lines.append("")
+    from pyfrc2g_web import targets
+
+    over = targets.breaches(gateways, db.settings().get("score_targets"))
+    if over:
+        lines.append("Over the score target:")
+        lines += [f"  {clean(r['name'], 60)}: {r['score']} for a target of {r['target']} ({clean(r['why'], 40)})"
+                  for r in over[:10]]
+        lines.append("")
     hours = int(db.settings().get("notify_stale_hours") or 0)
     if hours:
         enabled = {f["id"] for f in db.firewalls() if f["enabled"]}
@@ -776,6 +785,26 @@ def digest_lines(db, gateways, today=None, days=7):
         lines += [f"  {clean(i['gateway'], 40)}: {clean(i['check_name'], 40)} (due {i['due']}, "
                   f"{clean(i['assignee'] or 'nobody', 40)})" for i in late[:10]]
         lines.append("")
+    from pyfrc2g_web import sla
+
+    limits = sla.lines(tracked, db.settings(), today)
+    if limits:
+        lines += limits + [""]
+    fixed = [i for i in tracked if i["status"] == "fixed" and (i.get("fixed") or "")[:10] >= since]
+    if fixed:
+        lines.append(f"Fixed over {days} days: {len(fixed)} finding(s)")
+        lines += [f"  {clean(i['gateway'], 40)}: {clean(i['check_name'], 40)}" for i in fixed[:10]]
+        lines.append("")
+    try:
+        from pyfrc2g_web import cleanup, exports
+
+        tidy = cleanup.fleet(exports.collect(db, gateways))["totals"]
+        if tidy["total"]:
+            lines.append(f"Cleanup candidates: {tidy['dead']} dead rule(s), {tidy['duplicates']} duplicate or "
+                         f"shadowed, {tidy['disabled']} disabled, {tidy['objects']} object(s) to tidy")
+            lines.append("")
+    except Exception:  # The digest must go out even when this part cannot be computed.
+        LOG.exception("digest cleanup")
     months = int(db.settings().get("review_months") or 0)
     if months:
         due = []
@@ -840,8 +869,11 @@ def report_job(db, schedule, cfg, today=None):
                 "lines": [f"Scheduled compliance reports: {clean(schedule['name'], 80)}", f"Scope: {clean(scope, 80)}",
                           f"Frameworks: {len(files)}"] + ([cfg["base_url"]] if cfg["base_url"] else []),
                 "attachments": files}
-    content, mime = exports.build(schedule["format"], exports.collect(db, gateways), scope, logo)
-    name = f"pyfrc2g-report-{today:%Y%m%d}.{schedule['format']}"
+    fmt, _, audience = schedule["format"].partition("-")  # "xlsx", or "xlsx-management", "pdf-auditor"...
+    items = exports.collect(db, gateways)
+    content, mime = exports.build(fmt, items, scope, logo, audience or "technical",
+                                  exports.extras(db, items, audience or "technical"))
+    name = f"pyfrc2g-{audience or 'report'}-{today:%Y%m%d}.{fmt}"
     lines = [f"Scheduled report: {clean(schedule['name'], 80)}", f"Scope: {clean(scope, 80)}",
              f"Firewalls: {len(gateways)}"]
     if cfg["base_url"]:
