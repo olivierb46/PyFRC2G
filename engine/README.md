@@ -370,6 +370,7 @@ No manual alias mapping is required. In **backup mode**, aliases are read from t
 | `--force` | `-f` | Regenerate outputs even if no rule changed |
 | `--interfaces LIST` | `-i` | Only these interfaces, e.g. `lan,opt1` (floating rules are kept) |
 | `--view {all,rules,zones}` | | Graphs to include (default `all`) |
+| `--ordered-graphs` | | Also draw the rules exactly in the firewall's order, top-down, one box per rule (nothing merged), per interface and in the global PDF; 40 rules per page (`--ordered-per-page N`), column titles repeated, catch-all rule flagged |
 | `--raster` | | PNG graphs on A4 pages instead of vector PDF |
 | `--ip-version {4,6}` | | Only rules that apply to IPv4 or IPv6 |
 | `--no-nat` | | Do not include NAT rules |

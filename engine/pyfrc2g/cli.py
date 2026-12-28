@@ -294,6 +294,11 @@ def parse_args(argv=None):
                         help="Only rules that apply to IPv4 (4) or IPv6 (6)")
     parser.add_argument("--view", choices=("all", "rules", "zones"), default="all",
                         help="Graphs to include: rules (per-rule flows), zones (network view) or all")
+    parser.add_argument("--ordered-graphs", action="store_true",
+                        help="Also draw the rules exactly in the firewall's order, top-down, one box per rule "
+                             "(nothing merged or regrouped), per interface and for the whole firewall")
+    parser.add_argument("--ordered-per-page", type=int, default=40, metavar="N",
+                        help="With --ordered-graphs: rules per page (default 40)")
     parser.add_argument("--rule-numbering", choices=("auto", "interface", "global"), default="auto",
                         help="How RULE ORDER counts: per interface, in one list for the whole firewall, or auto "
                              "(like the firewall: one list for FortiGate, per interface for the others)")

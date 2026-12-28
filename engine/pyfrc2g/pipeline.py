@@ -383,6 +383,14 @@ def write_pdf_files(report, config, args, out, host, rule_fields):
             for iface, group in groups.items():
                 rule_pages[iface] = generator.render_rule_graphs(group, os.path.join(work, "rules"))
 
+        ordered = bool(graphs and getattr(args, "ordered_graphs", False))
+        ordered_pages = {}
+        if ordered:
+            for iface, group in groups.items():
+                ordered_pages[iface] = generator.render_ordered_graphs(
+                    group, os.path.join(work, "ordered", _short_name(iface)), f"{config.gateway_name} / {iface}",
+                    per_page=min(max(getattr(args, "ordered_per_page", 40) or 40, 5), 200))
+
         parts = [
             ("Summary", write_summary_pdf(report, os.path.join(work, "summary.pdf"))),
             ("Rule list", write_rule_list_pdf(report, os.path.join(work, "rule_list.pdf"))),
@@ -399,6 +407,8 @@ def write_pdf_files(report, config, args, out, host, rule_fields):
         if graphs and view in ("all", "zones"):
             parts.append(_zone_part(generator, report.rules, os.path.join(work, "zones"),
                                     f"ZONES : {config.gateway_name}"))
+        for iface in groups:
+            parts.extend(("Rules in order - " + iface, path) for _, path in ordered_pages.get(iface, []))
         for pages in rule_pages.values():
             parts.extend(pages)
         global_pdf = os.path.join(out, f"{host}_FLOW_MATRIX.pdf")
@@ -415,6 +425,7 @@ def write_pdf_files(report, config, args, out, host, rule_fields):
             if graphs and view in ("all", "zones"):
                 iface_parts.append(_zone_part(generator, group, os.path.join(work, f"zones_{name}"),
                                               f"ZONES : {config.gateway_name} / {iface}"))
+            iface_parts.extend(("Rules in order", path) for _, path in ordered_pages.get(iface, []))
             iface_parts.extend(rule_pages.get(iface, []))
             assemble_pdf(os.path.join(out, f"{host}_{name}_FLOW_MATRIX.pdf"), iface_parts,
                          f"Flow matrix for gateway {host} - {iface}")

@@ -124,6 +124,7 @@
       <label for="rule_numbering" class="mt">Rule numbers</label>
       {{ choice("rule_numbering", [("auto", "Like the firewall (automatic)"), ("interface", "Per interface"), ("global", "One list for the whole firewall")], o.rule_numbering or "auto") }}
       <label class="check mt"><input type="checkbox" name="raster" value="1" {{ 'checked' if o.raster }}> PNG graphs on A4 pages (lighter PDF for very large rule sets)</label>
+      <label class="check"><input type="checkbox" name="ordered_graphs" value="1" {{ 'checked' if o.ordered_graphs }}> Also draw the rules in the firewall's exact order (top-down, one box per rule)</label>
       <label class="check"><input type="checkbox" name="excel" value="1" {{ 'checked' if not fw or o.excel }}> Excel workbook</label>
       <label class="check"><input type="checkbox" name="svg" value="1" {{ 'checked' if not fw or o.svg }}> Interactive graphs in the application (Graphs tab)</label>
       <div class="help">The interactive HTML report, the PDF and the CSV files are always produced.</div></div>

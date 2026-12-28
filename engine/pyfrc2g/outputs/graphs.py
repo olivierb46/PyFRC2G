@@ -20,6 +20,17 @@ from pyfrc2g.utils import format_alias_label, normalize_ports, safe_filename
 
 LABEL_WRAP_WIDTH = 40
 ZONE_EDGE_MAX_LINES = 6
+ORDERED_PER_PAGE = 40
+ORDERED_COLUMNS = ("#", "Action", "Source", "Service", "Destination", "Comment", "Note")
+ORDERED_WRAP = 40
+ORDERED_MAX_LINES = 3
+ANY_NAMES = {"", "any", "*", "0.0.0.0/0", "::/0", ANY_VALUE.lower()}
+
+
+def ordered_number(cells, index):
+    """Rule number of the box at ``index`` (the first line of its first column, without '#')."""
+    index = min(max(index, 0), len(cells) - 1)
+    return cells[index][0][0][0].lstrip("#")
 _RECORD_SPECIAL_CHARS = '\\{}|<>"'
 
 ACTION_COLORS = {"PASS": "#a3f7a3", "BLOCK": "#f7a3a3", "REJECT": "#f7a3a3"}
@@ -195,6 +206,97 @@ class GraphGenerator:
             pages.append((title, path))
             logging.info(f"✓ Graph generated: {title}")
         return pages
+
+    # ------------------------------------------------------------------ ordered view
+
+    def render_ordered_graphs(self, rows, work_dir, title, per_page=ORDERED_PER_PAGE):
+        """
+        Render the rules exactly in the firewall's order, from the top down, as one table per page.
+
+        Unlike the rules view (grouped by source, which merges the rules that share a source), nothing is
+        merged or reordered here: the first rule of the firewall is at the top, the first match wins. Long
+        lists are split in pages of ``per_page`` rules, with the column titles repeated and a "continued"
+        line at each break. The catch-all rule (any destination, any service) is flagged and the end of the list
+        is marked. Return a list of (bookmark title, path).
+        """
+        if not rows:
+            return []
+        os.makedirs(work_dir, exist_ok=True)
+        per_page = max(1, int(per_page))
+        ordered = sorted(enumerate(rows), key=lambda item: (item[1].get("_SEQ", item[0]), item[0]))
+        ordered = [row for _, row in ordered]
+        cells = [self._ordered_cells(row) for row in ordered]
+        columns = len(ORDERED_COLUMNS)
+        # Every column has the width of its widest line over the whole list, so the pages line up.
+        widths = [max(max(len(line) for line in texts[i]) for texts, _ in cells) for i in range(columns)]
+        widths = [max(width, len(name)) for width, name in zip(widths, ORDERED_COLUMNS)]
+        pages = []
+        total = (len(ordered) + per_page - 1) // per_page
+        span = f'COLSPAN="{columns}"'
+        for page_no in range(total):
+            start = page_no * per_page
+            chunk = cells[start:start + per_page]
+            last_page = page_no == total - 1
+            suffix = f" ({page_no + 1}/{total})" if total > 1 else ""
+            g = Digraph("g", filename=f"{safe_filename(f'ordered_{title}_{page_no}')}.gv")
+            g.attr(fontname=FONT, rankdir="TB")
+            g.attr(label=f"<<b>{html.escape(f'{title} - rules in order{suffix}')}</b>>", labelloc="t", fontsize="14")
+            g.attr("node", fontname=FONT, fontsize="11", shape="plain")
+
+            def td(text, i, color, bold=False, align="LEFT"):
+                lines = "<BR ALIGN=\"%s\"/>" % align
+                body = lines.join(html.escape(line) for line in text) if isinstance(text, list) else html.escape(text)
+                body = f"<B>{body}</B>" if bold else body
+                return (f'<TD WIDTH="{max(14, int(widths[i] * 6.4) + 12)}" ALIGN="{align}" BGCOLOR="{color}">'
+                        f'{body}</TD>')
+
+            rows_html = []
+            if page_no:
+                rows_html.append(f'<TR><TD {span} BGCOLOR="#f5f5f5"><I>continued from the previous page '
+                                 f'(after rule #{ordered_number(cells, start - 1)})</I></TD></TR>')
+            rows_html.append("<TR>" + "".join(
+                td(name, i, "#cfd8dc", bold=True, align="CENTER" if i == 0 else "LEFT")
+                for i, name in enumerate(ORDERED_COLUMNS)) + "</TR>")
+            for texts, color in chunk:
+                rows_html.append("<TR>" + "".join(
+                    td(texts[i], i, color, bold=i in (0, 1), align="RIGHT" if i == 0 else "LEFT")
+                    for i in range(columns)) + "</TR>")
+            if last_page:
+                rows_html.append(f'<TR><TD {span} BGCOLOR="#cfd8dc"><B>End of the rule list '
+                                 f'({len(ordered)} rule(s))</B></TD></TR>')
+            else:
+                rows_html.append(f'<TR><TD {span} BGCOLOR="#f5f5f5"><I>continued on the next page '
+                                 f'(from rule #{ordered_number(cells, start + per_page)})</I></TD></TR>')
+            g.node("rules", label='<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">'
+                                  + "".join(rows_html) + "</TABLE>>")
+            pages.append((f"Rules in order{suffix}", self._render(g, work_dir)))
+        logging.info(f"✓ Ordered graph generated: {title} ({len(ordered)} rules, {total} page(s))")
+        return pages
+
+    @staticmethod
+    def _ordered_cells(row):
+        """([lines of each column], background colour) of one rule in the ordered view."""
+        action = (row.get("ACTION") or "").strip().upper()
+        number = (row.get("RULE ORDER") or "").strip()
+        protocol = (row.get("PROTOCOL") or "").strip() or ANY_VALUE
+        ports = normalize_ports(row.get("PORT"), ANY_VALUE)
+        source = format_alias_label((row.get("SOURCE") or "").strip(), _clean_label(row.get("SOURCE")))
+        destination = format_alias_label((row.get("DESTINATION") or "").strip(), _clean_label(row.get("DESTINATION")))
+        disabled = is_true(row.get("DISABLED"))
+        everything = all(str(value).strip().lower() in ANY_NAMES for value in ((row.get("DESTINATION") or ""), ports))
+        notes = [DISABLED_LABEL] if disabled else []
+        if everything and protocol.lower().split()[-1] in ANY_NAMES:
+            notes.append("Catch-all rule")
+        texts = [f"#{number}" if number else "auto", action or "?", source, f"{protocol} {ports}".strip(),
+                 destination, _clean_label(row.get("COMMENT"), default=""), " - ".join(notes)]
+        columns = []
+        for text in texts:
+            lines = textwrap.wrap(str(text), width=ORDERED_WRAP) or [""]
+            if len(lines) > ORDERED_MAX_LINES:
+                lines = [*lines[:ORDERED_MAX_LINES - 1], textwrap.shorten(" ".join(lines[ORDERED_MAX_LINES - 1:]),
+                                                                          ORDERED_WRAP, placeholder="...")]
+            columns.append(lines)
+        return columns, DISABLED_COLOR if disabled else ACTION_COLORS.get(action, "#ffffff")
 
     # ------------------------------------------------------------------ zones view
 

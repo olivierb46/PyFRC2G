@@ -28,7 +28,7 @@ DEFAULTS = {
     "schedule_mode": "global", "schedule": "", "retention": None,
     "ciso_evidence_id": "", "ciso_folder_id": "", "ciso_changes_evidence_id": "", "ciso_auto": "default",
     "view": "all", "pdf_profile": "full", "rule_numbering": "auto",
-    "nfsensei_config": "running", "raster": False, "excel": True, "svg": True,
+    "nfsensei_config": "running", "raster": False, "ordered_graphs": False, "excel": True, "svg": True,
     "description": "", "site": "", "owner": "", "tags": [], "environment": "",
     "zone_levels": "",  # Trust levels of the zones of this firewall, added to (and winning over) the global ones.
     "change_windows": "",  # Maintenance windows (see windows.py); empty = the global ones.
@@ -186,6 +186,7 @@ def parse_form(form, old, errors, backup=False):
         ciso_folder_id=folder,
         ciso_changes_evidence_id=changes_evidence,
         raster=form.get("raster") == "1",
+        ordered_graphs=form.get("ordered_graphs") == "1",
         excel=form.get("excel") == "1",
         svg=form.get("svg") == "1",
         description=form.get("description", "").strip()[:200],
@@ -246,6 +247,8 @@ def arguments(opts, firewall_type, settings):
         args.append("--no-automatic-rules")
     if opts["raster"]:
         args.append("--raster")
+    if opts["ordered_graphs"]:
+        args.append("--ordered-graphs")
     if not opts["excel"]:
         args.append("--no-excel")
     return args
