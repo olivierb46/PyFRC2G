@@ -57,7 +57,8 @@ def parse_args(argv=None):
 def restore_backup(args):
     import getpass
 
-    from pyfrc2g_web import DB_FILE, backup
+    from pyfrc2g_web import DB_FILE
+    from pyfrc2g_web.services import backup
 
     passphrase = os.environ.get("PYFRC2G_BACKUP_PASSPHRASE") or getpass.getpass("Backup passphrase: ")
     os.makedirs(args.data_dir, mode=0o700, exist_ok=True)

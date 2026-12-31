@@ -20,7 +20,8 @@ import threading
 import zipfile
 from datetime import date, datetime, timedelta
 
-from pyfrc2g_web import csvsafe, eventchain
+from pyfrc2g_web import csv_sanitizer
+from pyfrc2g_web.services import event_integrity
 
 KEY = "audit_signing_key"          # The key of the first versions (before the rotation).
 KEYS = "audit_signing_keys"        # The registry: every key the installation has had, newest last.
@@ -147,7 +148,7 @@ def _csv(rows):
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(FIELDS)
     for r in rows:
-        writer.writerow([csvsafe.cell(r[k]) for k in FIELDS])  # Spreadsheet formulas are neutralised.
+        writer.writerow([csv_sanitizer.cell(r[k]) for k in FIELDS])  # Spreadsheet formulas are neutralised.
     return out.getvalue().encode("utf-8")
 
 
@@ -210,7 +211,7 @@ def _ask_authority(db, url, data):
 
     import requests
 
-    from pyfrc2g_web import notify, timestamp
+    from pyfrc2g_web.services import notify, trusted_timestamp
 
     cfg = db.notifier.cfg if getattr(db, "notifier", None) else notify.settings_from_env()
     notify.check_url("webhook", url, cfg)
@@ -219,11 +220,11 @@ def _ask_authority(db, url, data):
     host = urlparse(url).hostname or ""
     address = notify._check_host(host, cfg["allow_private"])[0]
     with notify.pinned_host(host, address):
-        reply = requests.post(url, data=timestamp.request(data, secrets.randbits(63)), timeout=15,
+        reply = requests.post(url, data=trusted_timestamp.request(data, secrets.randbits(63)), timeout=15,
                               allow_redirects=False,
                               headers={"Content-Type": "application/timestamp-query", "User-Agent": "pyfrc2g-web"})
     reply.raise_for_status()
-    timestamp.check(reply.content, data)
+    trusted_timestamp.check(reply.content, data)
     return reply.content
 
 
@@ -303,7 +304,7 @@ def verify(db, archive_bytes):
             problems.append("events.jsonl cannot be read.")
             rows = []
         chained = [r for r in rows if r.get("hash")]
-        problems += eventchain.check_rows(rows)
+        problems += event_integrity.check_rows(rows)
         if chained and (chained[0].get("prev_hash") or "") != chain.get("first_prev_hash"):
             problems.append("The first event of the chain does not match the manifest.")
         if chained and chained[-1]["hash"] != chain.get("last_hash"):
@@ -316,11 +317,11 @@ def verify(db, archive_bytes):
                 problems.append(f"Event {row['id']} is not the same in the database: it was changed after the export.")
     stamp = None
     if "manifest.tsr" in infos:
-        from pyfrc2g_web import timestamp
+        from pyfrc2g_web.services import trusted_timestamp
 
         try:
-            stamp = timestamp.check(archive.read("manifest.tsr"), body)
-        except timestamp.TimestampError as e:
+            stamp = trusted_timestamp.check(archive.read("manifest.tsr"), body)
+        except trusted_timestamp.TimestampError as e:
             problems.append(f"Timestamp: {e}")
     key = {k: entry[k] for k in ("id", "fingerprint", "created", "retired")} if entry else None
     return {"ok": not problems, "problems": problems, "manifest": manifest, "key": key, "timestamp": stamp}
@@ -345,7 +346,7 @@ def scheduled(db, today=None, notifier=None):
              f"{manifest['signature']['key_id']} {manifest['signature']['public_key_fingerprint'][:19]}",
              f"Last chained event: {manifest['chain']['last_hash'][:16] or '-'}", f"Timestamp: {manifest['timestamp']}"]
     sent = 0
-    from pyfrc2g_web import notify
+    from pyfrc2g_web.services import notify
 
     attachment = (f"pyfrc2g-audit-{start}_{end}.zip", "application/zip", content)
     if settings.get("audit_export_recipients") and notifier.cfg["smtp"]:

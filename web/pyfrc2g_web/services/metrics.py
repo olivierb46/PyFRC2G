@@ -29,7 +29,7 @@ def timestamp(text):
 
 def render(db, version, now=None):
     """Return the metrics page as text."""
-    from pyfrc2g_web import access
+    from pyfrc2g_web.services import firewall_access
 
     now = now or time.time()
     out = []
@@ -39,7 +39,7 @@ def render(db, version, now=None):
 
     family("pyfrc2g_web_info", "gauge", "Version of the application (always 1).")
     out.append(_line("pyfrc2g_web_info", 1, version=version))
-    gateways = access.labelled_gateways(db)
+    gateways = firewall_access.labelled_gateways(db)
     figures = (("risk_score", "score", "Risk score (0-100)."), ("findings", "findings", "Active findings."),
                ("critical_findings", "critical", "Active critical findings."), ("rules", "rules", "Rules."))
     for metric, key, help_text in figures:
@@ -60,7 +60,7 @@ def render(db, version, now=None):
         counts[run["status"]] = counts.get(run["status"], 0) + 1
     for status, count in sorted(counts.items()):
         out.append(_line("pyfrc2g_runs", count, status=status))
-    from pyfrc2g_web import remediation
+    from pyfrc2g_web.services import remediation
 
     tracked = db.remediations()
     family("pyfrc2g_remediations", "gauge", "Findings followed up, by status.")

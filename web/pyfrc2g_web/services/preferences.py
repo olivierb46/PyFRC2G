@@ -90,7 +90,7 @@ def delegate_of(db, username, today=None, users=None, _hops=0):
 
 def apply_delegation(db, today=None):
     """Hand the open findings of the people who are away to their delegates. Return the number moved."""
-    from pyfrc2g_web import remediation
+    from pyfrc2g_web.services import remediation
 
     moved = 0
     users = {u["username"].lower(): u for u in db.users() if not u.get("disabled")}
@@ -105,7 +105,7 @@ def apply_delegation(db, today=None):
             db.add_event("system", "remediation delegated",
                          f"{item['gateway']}: {item['check_name']} from {away} to {target}")
             try:
-                from pyfrc2g_web import notices
+                from pyfrc2g_web.services import notices
 
                 notices.notify(db, target, "assigned", f"{item['check_name']} on {item['gateway']} was handed to you "
                                f"while {away} is away", f"/remediation/{item['id']}", "system")

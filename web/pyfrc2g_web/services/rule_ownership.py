@@ -81,7 +81,7 @@ def remind(db, today=None):
     Audit events (and alerts) once per firewall when its number of rules to review changes, or when temporary
     rules pass their end date. Return the events raised.
     """
-    from pyfrc2g_web import notify
+    from pyfrc2g_web.services import notify
 
     months = int(db.settings().get("review_months") or 0)
     raised = 0

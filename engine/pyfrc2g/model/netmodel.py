@@ -297,17 +297,9 @@ def _nets_cover(container, nets):
     return True
 
 
-def _nets_overlap(a, b):
-    return any(x.version == y.version and x.overlaps(y) for x in a for y in b)
-
-
-def _same_raw(a, b):
-    return a.raw.strip().lower() == b.raw.strip().lower() and a.raw.strip() != ""
-
-
 def addr_covers(a, b):
     """True if every address matched by b is matched by a (False when unknown)."""
-    if _same_raw(a, b):
+    if a.raw.strip().lower() == b.raw.strip().lower() and a.raw.strip() != "":
         return True
     if a.any and not a.negated:
         return True
@@ -340,7 +332,7 @@ def addr_intersects(a, b):
         return True if pos.known and neg.inner().known else None
     if {i.key for i in a.items} & {i.key for i in b.items}:
         return True
-    if _nets_overlap(a.nets, b.nets):
+    if any(x.version == y.version and x.overlaps(y) for x in a.nets for y in b.nets):
         return True
     return False if a.known and b.known else None
 

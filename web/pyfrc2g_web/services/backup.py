@@ -20,6 +20,10 @@ import sqlite3
 import struct
 import tempfile
 
+from sqlalchemy import text
+
+from pyfrc2g_web.models import Base, EncryptedBytes, EncryptedJSON, EncryptedText
+
 MAGIC = b"PYFRC2G-BACKUP-1\n"
 CHUNK = 4 * 1024 * 1024
 MIN_PASSPHRASE = 12
@@ -126,18 +130,10 @@ def restore(backup_file, passphrase, db_path, force=False):
 # Key rotation
 # ---------------------------------------------------------------------------
 
-ENCRYPTED_COLUMNS = (("meta", "value_enc"), ("firewalls", "config_enc"), ("settings", "value_enc"),
-                     ("uploads", "filename_enc"), ("uploads", "content_enc"), ("gateways", "state_enc"),
-                     ("gateways", "options_enc"), ("runs", "log_enc"), ("analyses", "data_enc"),
-                     ("artifacts", "content_enc"), ("ciso_uploads", "message_enc"), ("exceptions", "reason_enc"),
-                     ("exception_history", "reason_enc"),
-                     ("change_reviews", "summary_enc"), ("change_reviews", "detail_enc"),
-                     ("change_reviews", "comment_enc"),
-                     ("compliance_attestations", "comment_enc"),
-                     ("notification_channels", "target_enc"), ("notification_channels", "secret_enc"),
-                     ("report_schedules", "recipients_enc"), ("rule_notes", "comment_enc"),
-                     ("users", "totp_secret_enc"), ("users", "recovery_enc"),
-                     ("remediations", "summary_enc"), ("remediations", "note_enc"))
+# Every encrypted column of the models (the check value of the key, in the meta table, is one too).
+ENCRYPTED_COLUMNS = tuple((table.name, column.name) for table in Base.metadata.sorted_tables
+                          for column in table.columns
+                          if isinstance(column.type, (EncryptedBytes, EncryptedJSON, EncryptedText)))
 
 
 def _is_current(cipher, token):
@@ -154,9 +150,9 @@ def _is_current(cipher, token):
 def rotation_status(db):
     """Return {"total", "old"}: the number of encrypted values and how many are still under a previous key."""
     total = old = 0
-    with db._conn() as c:
+    with db.engine.connect() as connection:
         for table, column in ENCRYPTED_COLUMNS:
-            for (token,) in c.execute(f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL"):  # noqa: S608
+            for (token,) in connection.execute(text(f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL")):  # noqa: S608  # nosec B608: names come from the models
                 total += 1
                 old += not _is_current(db.cipher, token)
     return {"total": total, "old": old}
@@ -165,13 +161,14 @@ def rotation_status(db):
 def rotate(db):
     """Re-encrypt every value still under a previous key with the current key; return how many were updated."""
     count = 0
-    with db._conn() as c:
+    with db.engine.begin() as connection:
         for table, column in ENCRYPTED_COLUMNS:
-            rowids = [r[0] for r in c.execute(f"SELECT rowid FROM {table} WHERE {column} IS NOT NULL")]  # noqa: S608
+            rowids = connection.execute(text(f"SELECT rowid FROM {table} WHERE {column} IS NOT NULL")).scalars().all()  # noqa: S608  # nosec B608: names come from the models
             for rowid in rowids:  # One value at a time: artifacts can be large.
-                token = c.execute(f"SELECT {column} FROM {table} WHERE rowid=?", (rowid,)).fetchone()[0]  # noqa: S608
+                token = connection.execute(text(f"SELECT {column} FROM {table} WHERE rowid=:rowid"),  # noqa: S608  # nosec B608: names come from the models
+                                           {"rowid": rowid}).scalar()
                 if not _is_current(db.cipher, token):
-                    c.execute(f"UPDATE {table} SET {column}=? WHERE rowid=?",  # noqa: S608
-                              (db.cipher.rotate(token), rowid))
+                    connection.execute(text(f"UPDATE {table} SET {column}=:token WHERE rowid=:rowid"),  # noqa: S608  # nosec B608: names come from the models
+                                       {"token": db.cipher.rotate(token), "rowid": rowid})
                     count += 1
     return count

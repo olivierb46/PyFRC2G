@@ -12,7 +12,7 @@ def register(app):
                                                                                    key=lambda kv: -kv[1])]
     env.filters["interface_bars"] = lambda stats: [(s["name"], s["total"], "") for s in stats]
     env.filters["sum_actions"] = _sum_actions
-    from pyfrc2g_web import notices
+    from pyfrc2g_web.services import notices
 
     env.filters["mentions"] = notices.highlight
     env.tests["has_wildcard"] = lambda name: "*" in str(name) or "?" in str(name)

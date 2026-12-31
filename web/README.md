@@ -4,7 +4,7 @@ Web application of [PyFRC2G](../README.md): follow the firewall rules of pfSense
 FortiGate, iptables, nftables, nfSensei and Stormshield from the browser (live through the API for pfSense, OPNsense
 and nfSensei, or from a backup file for all of them), with dashboards, charts,
 Graphviz graphs, audit and compliance reports, and all the data stored **encrypted** in an
-SQLite database.
+SQLite database (SQLAlchemy models in `pyfrc2g_web/models.py`).
 
 The engine in [`../engine`](../engine/) (package `pyfrc2g`) does the analyses; this folder
 (package `pyfrc2g-web`) adds the web interface. Command line users only need the engine.
@@ -356,6 +356,14 @@ are separate credentials, kept as they are. The secret and the recovery code has
 (and covered by the backup and the key rotation). The QR code is drawn with the small `segno` library; without it
 the key is typed by hand.
 
+**Algorithm**: codes are **HMAC-SHA-256**; SHA-1 is no longer offered (it leaves the NIST transition timelines in
+2031). An account enrolled with SHA-1 earlier can still sign in, but only to reach *My account*: every other page sends
+it back there until it has switched (*Switch to SHA-256*: password and a code, then a new QR code; the recovery codes
+stay valid). A few authenticator apps ignore the algorithm of the QR code and only compute SHA-1: their codes are
+refused and the user is told to use another app (Aegis, FreeOTP, Bitwarden...); an administrator can also reset the
+factor (*Users > Reset MFA*). The *Health* page counts the accounts still on SHA-1; once there are none, the SHA-1 code
+path can be deleted from `mfa.py`.
+
 ### Remediation, rule simulation and owners
 
 - **Remediation** (*Remediation* page, *Assign a finding* in the Audit tab): a finding is assigned to somebody with a due
@@ -530,6 +538,7 @@ the firewalls (*Verify TLS certificates*, with the internal CA if needed); consi
 
 | PyFRC2G-Web (`web/`) | PyFRC2G engine (`engine/`) |
 |----------------------|----------------------------|
+| 1.10.x | 2.7.0 or later |
 | 1.9.x | 2.6.0 or later |
 | 1.8.x | 2.6.0 or later |
 | 1.7.x | 2.6.0 or later |

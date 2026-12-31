@@ -10,7 +10,7 @@ import re
 
 from markupsafe import Markup, escape
 
-from pyfrc2g_web import access
+from pyfrc2g_web.services import firewall_access
 
 MENTION = re.compile(r"(?<![\w.@-])@([A-Za-z0-9._-]{1,64})")
 KINDS = {"mention": "Mention", "assigned": "Assigned to you", "recertify": "Recertification"}
@@ -30,7 +30,7 @@ def mentioned(db, text, gateway, exclude=""):
     found = []
     for user in db.users():
         if (user["username"].lower() in wanted and not user.get("disabled")
-                and gateway in access.visible_names(db, user)):
+                and gateway in firewall_access.visible_names(db, user)):
             found.append(user["username"])
     return found
 
@@ -47,8 +47,8 @@ def notify(db, username, kind, text, url, by="", gateway=""):
 
 
 def _deliver(db, username, kind, text, url, by, gateway):
-    from pyfrc2g_web import notify as mailer
-    from pyfrc2g_web import prefs
+    from pyfrc2g_web.services import notify as mailer
+    from pyfrc2g_web.services import preferences
 
     notifier = getattr(db, "notifier", None)
     if notifier is None:
@@ -56,7 +56,7 @@ def _deliver(db, username, kind, text, url, by, gateway):
     base = (notifier.cfg.get("base_url") or "").rstrip("/")
     link = f"{base}{url}" if base and url.startswith("/") else ""
     user = next((u for u in db.users() if u["username"].lower() == username.lower() and not u.get("disabled")), None)
-    wanted = prefs.get(db, user["id"]) if user else None
+    wanted = preferences.get(db, user["id"]) if user else None
     if wanted and wanted["notify_email"] and wanted["email"] and notifier.cfg["smtp"]:
         subject = mailer.clean(f"[PyFRC2G] {KINDS.get(kind, kind)}: {text}", 150)
         lines = [mailer.clean(text, 300)] + ([link] if link else [])

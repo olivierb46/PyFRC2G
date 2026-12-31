@@ -33,10 +33,6 @@ def _value(right):
     return str(right)
 
 
-def _set_name(value):
-    return value[1:] if isinstance(value, str) and value.startswith("@") else None
-
-
 def _rule_id(rule, body):
     return "nft-" + hashlib.sha1(f"{rule.get('table')}|{rule.get('chain')}|{body}".encode(),
                                  usedforsecurity=False).hexdigest()[:12]
@@ -77,7 +73,7 @@ def _parse_expr(exprs):
                 spec["state_negated"] = op == "!="
                 continue
             if key:
-                set_name = _set_name(right)
+                set_name = right[1:] if isinstance(right, str) and right.startswith("@") else None
                 spec[key] = set_name or _value(right)
                 if op == "!=":
                     spec["negate"].add(key)

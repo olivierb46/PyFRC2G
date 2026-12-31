@@ -1,12 +1,12 @@
 """Everything known about one rule of a firewall, for the detail panel: its fields, findings, traffic, notes, history,
 change reviews, fixes in progress and accepted risks. Read from what is stored; nothing is computed again."""
 
-from pyfrc2g_web import rulehistory
+from pyfrc2g_web.services import rule_history
 
 
 def find_rule(data, key):
     """The rule of an analysis with this key (None if absent)."""
-    return next((r for r in data.get("rules") or [] if rulehistory.key_of(r) == key), None)
+    return next((r for r in data.get("rules") or [] if rule_history.key_of(r) == key), None)
 
 
 def _same_place(item, rule):
@@ -17,7 +17,7 @@ def build(db, gateway, data, key):
     """Return the detail of the rule `key` of the analysis `data` (the accepted risks applied), or None."""
     rule = find_rule(data, key)
     name = gateway["name"]
-    history = rulehistory.ensure(db, name).get(key)
+    history = rule_history.ensure(db, name).get(key)
     if rule is None and history is None:
         return None
     findings = [f for f in data.get("audit") or [] if rule and _same_place(f, rule)]

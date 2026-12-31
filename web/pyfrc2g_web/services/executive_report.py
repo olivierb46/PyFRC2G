@@ -76,12 +76,12 @@ def _expiry(exceptions, names, include_global, today):
 
 def build(db, gateways, include_global_exceptions=True, today=None):
     """Return the figures of the executive report for these gateways (labelled, see access.labelled_gateways)."""
-    from pyfrc2g_web import changereview, exports, remediation, review
-    from pyfrc2g_web import compliance as compliance_module
+    from pyfrc2g_web.services import change_review, dashboard_export, remediation, rule_ownership
+    from pyfrc2g_web.services import compliance as compliance_module
 
     today = today or date.today()
     names = {gw["name"] for gw in gateways}
-    items = exports.collect(db, gateways)
+    items = dashboard_export.collect(db, gateways)
     rows = []
     for item in items:
         gw, data = item["gateway"], item["data"]
@@ -113,14 +113,14 @@ def build(db, gateways, include_global_exceptions=True, today=None):
     overdue.sort(key=lambda i: i["due"])
     reviews = db.change_reviews(None, names)
     pending = [r for r in reviews if r["status"] == "pending"]
-    ages = [a for a in (changereview.age_days(r, today) for r in pending) if a is not None]
+    ages = [a for a in (change_review.age_days(r, today) for r in pending) if a is not None]
     months = int(db.settings().get("review_months") or 0)
     temporary = {"expired": 0, "soon": 0, "rules_to_review": 0}
     for item in items:
         if not item["data"]:
             continue
-        reviewed = review.rows(item["data"], db.rule_notes(item["gateway"]["name"]), months, today)
-        counted = review.counts(reviewed)
+        reviewed = rule_ownership.rows(item["data"], db.rule_notes(item["gateway"]["name"]), months, today)
+        counted = rule_ownership.counts(reviewed)
         temporary["expired"] += counted["temp_expired"]
         temporary["soon"] += sum(1 for r in reviewed if r["temp"] == "soon")
         temporary["rules_to_review"] += counted["never"] + counted["overdue"]
@@ -133,7 +133,7 @@ def build(db, gateways, include_global_exceptions=True, today=None):
             "top": top, "accepted": _expiry(db.exceptions(), names, include_global_exceptions, today),
             "remediation": {"stats": stats, "overdue": overdue[:TOP], "overdue_total": len(overdue)},
             "changes": {"pending": len(pending),
-                        "overdue": sum(1 for r in pending if changereview.is_overdue(r, today)),
+                        "overdue": sum(1 for r in pending if change_review.is_overdue(r, today)),
                         "rejected": sum(1 for r in reviews if r["status"] == "rejected"),
                         "oldest": max(ages) if ages else None},
             "temporary": temporary, "compliance": compliance}
@@ -163,7 +163,7 @@ def to_pdf(report, scope, branding=None):
         return t
 
     k = report["kpis"]
-    from pyfrc2g_web import branding as brand
+    from pyfrc2g_web.services import branding as brand
 
     story = brand.flowables(branding, styles, mm) + [Paragraph("Firewall security: executive report", styles["Title"]),
              Paragraph(escape(f"Scope: {scope} · generated {report['generated']} by PyFRC2G"), styles["Normal"]),

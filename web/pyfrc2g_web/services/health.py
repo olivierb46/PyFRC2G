@@ -20,17 +20,6 @@ def _age_hours(text, moment=None):
         return None
 
 
-def _last_event(db, action):
-    with db._conn() as c:
-        row = c.execute("SELECT time FROM events WHERE action=? ORDER BY id DESC LIMIT 1", (action,)).fetchone()
-    return row[0] if row else None
-
-
-def _count_events(db, action, since):
-    with db._conn() as c:
-        return c.execute("SELECT COUNT(*) FROM events WHERE action=? AND time >= ?", (action, since)).fetchone()[0]
-
-
 def collect(db, app=None, moment=None):
     """A list of checks {"name", "state": ok | warn | bad, "detail"} and the table of firewalls."""
     moment = moment or time.time()
@@ -51,12 +40,12 @@ def collect(db, app=None, moment=None):
         checks.append({"name": "Analyses waiting", "state": "ok" if waiting < 5 else "warn", "detail": str(waiting)})
     notifier = getattr(db, "notifier", None)
     if notifier is not None:
-        failed = _count_events(db, "notification failed", day_ago)
-        sent = _count_events(db, "notification sent", day_ago)
+        failed = db.count_events("notification failed", day_ago)
+        sent = db.count_events("notification sent", day_ago)
         checks.append({"name": "Notifications (24 h)", "state": "ok" if not failed else "warn",
                        "detail": f"{sent} sent, {failed} failed, {notifier.queue.qsize()} waiting"
                                  + ("" if notifier.cfg["smtp"] else " · no mail server configured")})
-    backup = _last_event(db, "backup downloaded")
+    backup = db.last_event_time("backup downloaded")
     age = _age_hours(backup, moment)
     checks.append({"name": "Last backup", "state": "ok" if age is not None and age < 24 * 8 else "warn",
                    "detail": f"{backup} ({age:.0f} h ago)" if age is not None else "never downloaded"})
@@ -69,13 +58,17 @@ def collect(db, app=None, moment=None):
     recent = [r for r in failed_runs if (_age_hours(r.get("finished") or r.get("queued"), moment) or 1e9) < 24]
     checks.append({"name": "Failed analyses (24 h)", "state": "ok" if not recent else "bad",
                    "detail": str(len(recent))})
-    from pyfrc2g_web import auditexport
+    from pyfrc2g_web.services import audit_log_export
 
-    key = auditexport.active(db)
+    key = audit_log_export.active(db)
     key_age = _age_hours(key["created"], moment) if key["created"][:1].isdigit() else None
     checks.append({"name": "Audit signing key", "state": "ok" if key_age is None or key_age < 24 * 800 else "warn",
                    "detail": f"{key['id']} since {key['created']}" + (" (over two years: consider a rotation)"
                                                                        if key_age and key_age >= 24 * 730 else "")})
+    legacy = db.mfa_legacy_count()
+    checks.append({"name": "Two-factor codes in SHA-1", "state": "ok" if not legacy else "warn",
+                   "detail": "none: every account uses SHA-256" if not legacy else
+                             f"{legacy} account(s) must still switch to SHA-256 (they are sent to their account page)"})
     settings = db.settings()
     if settings.get("audit_export_enabled"):
         checks.append({"name": "Monthly signed export", "state": "ok",

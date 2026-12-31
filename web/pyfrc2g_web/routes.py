@@ -19,8 +19,9 @@ from flask import (
     url_for,
 )
 
-from pyfrc2g_web import access, api, prefs, remediation, security, sla, teams
+from pyfrc2g_web import api, security
 from pyfrc2g_web.security import admin_required, login_required, permission_required
+from pyfrc2g_web.services import firewall_access, preferences, remediation, sla, teams
 
 bp = Blueprint("main", __name__)
 
@@ -42,7 +43,7 @@ def db():
 
 @bp.route("/login", methods=["GET", "POST"])
 def login():
-    """Sign in with a local account (progressive locks per user name and address, see loginguard.py)."""
+    """Sign in with a local account (progressive locks per user name and address, see login_throttle.py)."""
     if g.user is not None:
         return redirect(url_for("main.dashboard"))
     error = None
@@ -102,7 +103,8 @@ def login_mfa():
             error = guard.message(wait)
         else:
             code, state = request.form.get("code", ""), db().mfa(user["id"])
-            step = mfa.verify(state["secret"], code, state["last"]) if state["secret"] else None
+            step = (mfa.verify(state["secret"], code, state["last"], algorithm=state["algo"])
+                    if state["secret"] else None)
             recovery = None if step is not None else mfa.match_recovery(code, state["recovery"])
             if (step is not None and db().use_totp_step(user["id"], step)) or recovery:
                 if recovery:
@@ -144,7 +146,7 @@ def health():
 @bp.route("/theme.css")
 def theme_css():
     """The accent colour of the organisation as a stylesheet (the content security policy forbids inline styles)."""
-    from pyfrc2g_web import branding
+    from pyfrc2g_web.services import branding
 
     css = branding.accent_css(db().settings().get("org_accent") or "")
     response = Response(css, mimetype="text/css")
@@ -158,7 +160,7 @@ def metrics():
     import hmac
     import os
 
-    from pyfrc2g_web import metrics as prometheus
+    from pyfrc2g_web.services import metrics as prometheus
 
     token = os.environ.get("PYFRC2G_METRICS_TOKEN", "").strip()
     if not token:
@@ -178,16 +180,16 @@ def metrics():
 
 def _visible_runs(limit, gateway=None):
     """Runs the user may see: all of them, or (scoped user) those of visible firewalls and their own."""
-    if not access.is_restricted():
+    if not firewall_access.is_restricted():
         return db().runs(limit=limit, gateway=gateway)
-    names = access.visible_names(db())
-    return db().runs(limit=limit, gateway=gateway, accept=lambda r: access.run_visible(db(), r, names))
+    names = firewall_access.visible_names(db())
+    return db().runs(limit=limit, gateway=gateway, accept=lambda r: firewall_access.run_visible(db(), r, names))
 
 
 def _filtered_gateways():
     """Gateways (with site, tags, description) matching the site / tag filters of the query string."""
     firewalls = db().firewalls()
-    gateways = access.visible_gateways(db())  # Only the firewalls the user may see.
+    gateways = firewall_access.visible_gateways(db())  # Only the firewalls the user may see.
     sites = sorted({gw["site"] for gw in gateways if gw["site"]})
     tags = sorted({tag for gw in gateways for tag in gw["tags"]})
     site, tag = request.args.get("site", ""), request.args.get("tag", "")
@@ -224,7 +226,7 @@ def _by_environment(gateways):
 @login_required
 def dashboard():
     firewalls, gateways, sites, tags, site, tag = _filtered_gateways()
-    environments = sorted({gw["environment"] for gw in access.visible_gateways(db()) if gw["environment"]})
+    environments = sorted({gw["environment"] for gw in firewall_access.visible_gateways(db()) if gw["environment"]})
     by_environment = _by_environment(gateways)
     for gw in gateways:
         gw["history"] = db().score_history(gw["id"])
@@ -239,24 +241,25 @@ def dashboard():
         "average": round(sum(gw["score"] or 0 for gw in gateways) / len(gateways)) if gateways else None,
         "api": len([f for f in firewalls if f["enabled"]]),
     }
-    from pyfrc2g_web import attention
+    from pyfrc2g_web.services import action_items
 
-    visible = access.visible_gateways(db())
-    todo = attention.collect(db(), visible, runs, unrestricted=not access.is_restricted(),
+    visible = firewall_access.visible_gateways(db())
+    todo = action_items.collect(db(), visible, runs, unrestricted=not firewall_access.is_restricted(),
                              can_audit=security.can("audit"), can_approve=security.can("approve_risk"),
                              can_attest=security.can("analyse"), username=g.user["username"],
                              reminder_days=current_app.config.get("RISK_REMINDER_DAYS", 14))
-    from pyfrc2g_web import dashboardlayout, exports, onboarding, zonemap
-    from pyfrc2g_web import targets as goals
+    from pyfrc2g_web.services import dashboard_export, dashboard_layout, onboarding, zone_map
+    from pyfrc2g_web.services import score_targets as goals
 
     rules = db().settings().get("score_targets") or []
-    shown = dashboardlayout.layout(db(), g.user)
-    return render_template("dashboard.html", export_audiences=exports.AUDIENCES, target_rules=rules,
+    shown = dashboard_layout.layout(db(), g.user)
+    return render_template("dashboard.html", export_audiences=dashboard_export.AUDIENCES, target_rules=rules,
                            target_rows=goals.evaluate(gateways, rules, lambda gw: db().score_history(gw["id"], 60)),
                            over_names={r["name"] for r in goals.evaluate(gateways, rules) if r["over"]},
-                           zone_map=zonemap.build(exports.collect(db(), gateways)) if "zonemap" in shown else None,
-                           layout=dashboardlayout.layout(db(), g.user),
-                           widgets=dashboardlayout.widgets(db(), g.user), role=g.user["role"], can_customize=True,
+                           zone_map=(zone_map.build(dashboard_export.collect(db(), gateways))
+                                     if "zone_map" in shown else None),
+                           layout=dashboard_layout.layout(db(), g.user),
+                           widgets=dashboard_layout.widgets(db(), g.user), role=g.user["role"], can_customize=True,
                            gateways=gateways, runs=runs, kpis=kpis, next_run=next_run, todo=todo,
                            steps=onboarding.visible(db()) if security.can("manage") else [],
                            schedule=db().settings().get("schedule"), sites=sites, tags=tags,
@@ -268,12 +271,12 @@ def dashboard():
 @login_required
 def dashboard_layout():
     """Choose the blocks of the dashboard and their order (for this user only), or go back to the role default."""
-    from pyfrc2g_web import dashboardlayout
+    from pyfrc2g_web.services import dashboard_layout
 
     if request.form.get("reset"):
-        dashboardlayout.reset(db(), g.user["id"])
+        dashboard_layout.reset(db(), g.user["id"])
         flash("Dashboard back to the default of your role.", "ok")
-    elif dashboardlayout.save(db(), g.user["id"], request.form):
+    elif dashboard_layout.save(db(), g.user["id"], request.form):
         flash("Dashboard saved.", "ok")
     else:
         flash("Keep at least one block.", "error")
@@ -285,7 +288,7 @@ def dashboard_layout():
 # ---------------------------------------------------------------------------
 
 def _gateway_or_404(name):
-    return access.require_gateway(name)  # Also 404 for a firewall outside the user scope.
+    return firewall_access.require_gateway(name)  # Also 404 for a firewall outside the user scope.
 
 
 def _selected_analysis(gateway):
@@ -328,11 +331,11 @@ def gateway(name):
         tab = "overview"
     analyses, analysis = _selected_analysis(gw)
     if analysis:  # Expired accepted risks count again as soon as they expire.
-        from pyfrc2g_web import exceptions as accepted
+        from pyfrc2g_web.services import accepted_risks as accepted
 
         accepted.apply(analysis["data"], db().exceptions(), gw["name"])
     artifacts = _classify(db().artifacts(analysis["id"]), gw["name"]) if analysis else None
-    from pyfrc2g_web import ciso
+    from pyfrc2g_web.services import ciso
 
     settings = db().settings()
     opts = ciso.options_of(db(), gw)
@@ -344,11 +347,11 @@ def gateway(name):
                  "uploads": db().ciso_uploads(gateway=gw["name"], limit=20)}
     rules_view, rule_url = [], None
     if tab == "rules" and analysis:
-        from pyfrc2g_web import rulehistory
+        from pyfrc2g_web.services import rule_history
 
-        history = rulehistory.ensure(db(), gw["name"])
+        history = rule_history.ensure(db(), gw["name"])
         for rule in analysis["data"].get("rules") or []:
-            key = rulehistory.key_of(rule)
+            key = rule_history.key_of(rule)
             seen = history.get(key) or {}
             rules_view.append(dict(rule, **{"FIRST SEEN": (seen.get("first_seen") or "")[:10],
                                             "LAST CHANGED": (seen.get("last_changed") or "")[:10], "_key": key}))
@@ -357,7 +360,7 @@ def gateway(name):
     if tab == "matrix" and analysis:
         from pyfrc2g.analysis.zones import resolve_levels
 
-        from pyfrc2g_web import zones
+        from pyfrc2g_web.services import zones
 
         matrix = analysis["data"].get("matrix") or {}
         zone_levels = resolve_levels(zones.gateway_levels(db(), gw),
@@ -373,12 +376,12 @@ def gateway(name):
 
 
 def _score_target(gw):
-    from pyfrc2g_web import targets
+    from pyfrc2g_web.services import score_targets
 
     rules = db().settings().get("score_targets") or []
-    target, why = targets.effective(gw, rules)
-    rule = targets.effective_rule(gw, rules)
-    return target, why, targets.trajectory(rule, gw.get("score"), db().score_history(gw["id"], 60))
+    target, why = score_targets.effective(gw, rules)
+    rule = score_targets.effective_rule(gw, rules)
+    return target, why, score_targets.trajectory(rule, gw.get("score"), db().score_history(gw["id"], 60))
 
 
 @bp.route("/firewalls/<name>/files/<int:analysis_id>/<path:filename>")
@@ -409,8 +412,8 @@ def artifact(name, analysis_id, filename):
 @login_required
 def rule_detail(name):
     """Everything about one rule (?key=): a page, or only the panel (?partial=1) for the side drawer."""
-    from pyfrc2g_web import exceptions as accepted
-    from pyfrc2g_web import ruledetail
+    from pyfrc2g_web.services import accepted_risks as accepted
+    from pyfrc2g_web.services import rule_detail
 
     gw = _gateway_or_404(name)
     key = request.args.get("key", "")
@@ -418,7 +421,7 @@ def rule_detail(name):
     if analysis is None or not key:
         abort(404)
     data = accepted.apply(analysis["data"], db().exceptions(), gw["name"])
-    detail = ruledetail.build(db(), gw, data, key)
+    detail = rule_detail.build(db(), gw, data, key)
     if detail is None:
         abort(404)
     template = "rule_panel.html" if request.args.get("partial") else "rule_detail.html"
@@ -438,7 +441,7 @@ def accept_baseline(name):
 
     from pyfrc2g.analysis.exceptions import finding_ref
 
-    from pyfrc2g_web import exceptions as accepted
+    from pyfrc2g_web.services import accepted_risks as accepted
 
     gw = _gateway_or_404(name)
     analysis = db().analysis(request.form.get("analysis_id", type=int) or 0)
@@ -488,7 +491,7 @@ def accept_finding(name):
     import re
     from datetime import date
 
-    from pyfrc2g_web import exceptions as accepted
+    from pyfrc2g_web.services import accepted_risks as accepted
 
     gw = _gateway_or_404(name)
     analysis = db().analysis(request.form.get("analysis_id", type=int) or 0)
@@ -510,7 +513,7 @@ def accept_finding(name):
     else:
         scope = request.form.get("scope", "rule")
         everywhere = request.form.get("where") == "all"
-        if everywhere and access.is_restricted():
+        if everywhere and firewall_access.is_restricted():
             abort(403)  # A scoped user cannot decide for firewalls outside the scope.
         key = accepted.rule_key(finding) if scope == "rule" else ""
         approve_now = security.can("approve_risk") and not current_app.config.get("RISK_FOUR_EYES")
@@ -537,7 +540,7 @@ def accept_finding(name):
 @admin_required
 def send_to_ciso(name):
     """Queue the upload of the PDF report of an analysis to CISO Assistant."""
-    from pyfrc2g_web import ciso
+    from pyfrc2g_web.services import ciso
 
     gw = _gateway_or_404(name)
     analysis_id = request.form.get("analysis_id", type=int)
@@ -590,17 +593,17 @@ def ciso_evidence(name):
 @admin_required
 def gateway_settings(name):
     """Own settings of a gateway analysed from a configuration file (backup)."""
-    from pyfrc2g_web import fwopts
+    from pyfrc2g_web.services import firewall_options
 
     gw = _gateway_or_404(name)
     if gw["kind"] != "upload":
         if gw.get("firewall_id"):
             return redirect(url_for("admin.firewall", firewall_id=gw["firewall_id"]))
         abort(404)
-    old = fwopts.options({"config": gw.get("options") or {}})
+    old = firewall_options.options({"config": gw.get("options") or {}})
     errors = []
     if request.method == "POST":
-        values = fwopts.parse_form(request.form, old, errors, backup=True)
+        values = firewall_options.parse_form(request.form, old, errors, backup=True)
         if not errors:
             db().set_gateway_options(gw["id"], values)
             if values.get("zone_levels", "") != (old.get("zone_levels") or ""):
@@ -619,7 +622,7 @@ def gateway_settings(name):
         for error in errors:
             flash(error, "error")
         old = dict(old, **{k: v for k, v in values.items()})
-    from pyfrc2g_web import zones
+    from pyfrc2g_web.services import zones
 
     settings = db().settings()
     zone_rows = zones.rows(old.get("zone_levels") or "", zones.known(db(), [gw]))
@@ -664,7 +667,7 @@ def uploads():
     from pyfrc2g.inputs import FORMATS
 
     if request.method == "POST":
-        if not security.can("analyse") or access.is_restricted():
+        if not security.can("analyse") or firewall_access.is_restricted():
             abort(403)  # A file may create a firewall outside the scope of a scoped user.
         file = request.files.get("file")
         fmt = request.form.get("format", "auto")
@@ -697,12 +700,12 @@ def uploads():
         run_id = current_app.runner.submit("upload", f"Analysis of {hints.get('name') or filename}",
                                            [{"kind": "upload", "upload_id": upload_id, **hints}], g.user["id"])
         return redirect(url_for("main.run", run_id=run_id))
-    from pyfrc2g_web import ciso
+    from pyfrc2g_web.services import ciso
 
     settings = db().settings()
     items = db().uploads()
-    if access.is_restricted():
-        allowed = {gw["upload_id"] for gw in access.visible_gateways(db()) if gw.get("upload_id")}
+    if firewall_access.is_restricted():
+        allowed = {gw["upload_id"] for gw in firewall_access.visible_gateways(db()) if gw.get("upload_id")}
         items = [u for u in items if u["id"] in allowed]
     count, used = db().upload_usage()
     return render_template("uploads.html", uploads=items, formats=FORMATS, usage=(count, used),
@@ -717,8 +720,8 @@ def reanalyse_upload(upload_id):
     upload = db().upload(upload_id)
     if upload is None:
         abort(404)
-    if access.is_restricted() and not any(gw.get("upload_id") == upload_id
-                                          for gw in access.visible_gateways(db())):
+    if firewall_access.is_restricted() and not any(gw.get("upload_id") == upload_id
+                                          for gw in firewall_access.visible_gateways(db())):
         abort(404)
     run_id = current_app.runner.submit("upload", f"Analysis of {upload['filename']}",
                                        [{"kind": "upload", "upload_id": upload_id}], g.user["id"])
@@ -730,8 +733,8 @@ def reanalyse_upload(upload_id):
 def analyse():
     """Queue an API analysis of one enabled firewall, or of all of them."""
     firewall_id = request.form.get("firewall_id", type=int)
-    allowed = {gw["firewall_id"] for gw in access.visible_gateways(db()) if gw.get("firewall_id")} \
-        if access.is_restricted() else None
+    allowed = {gw["firewall_id"] for gw in firewall_access.visible_gateways(db()) if gw.get("firewall_id")} \
+        if firewall_access.is_restricted() else None
     firewalls = [f for f in db().firewalls() if f["enabled"] and (firewall_id is None or f["id"] == firewall_id)
                  and (allowed is None or f["id"] in allowed)]
     if not firewalls:
@@ -757,7 +760,7 @@ def trends():
     limit = request.args.get("last", 60, type=int)
     limit = limit if limit in (10, 30, 60, 120) else 60
     wanted = request.args.get("firewall", "")
-    gateways = access.visible_gateways(db())
+    gateways = firewall_access.visible_gateways(db())
     names = [gw["name"] for gw in gateways]
     items = []
     for gw in gateways:
@@ -806,9 +809,9 @@ def onboarding_dismiss():
 def inbox_page():
     """What waits for a person (mentions, assignments, changes to validate, accepted risks, expiries...): read, then
     mark as read. A user limited to some firewalls only gets the notices addressed to them."""
-    from pyfrc2g_web import inbox
+    from pyfrc2g_web.services import inbox
 
-    restricted = access.is_restricted()
+    restricted = firewall_access.is_restricted()
     if request.method == "POST":
         if not restricted:
             db().inbox_mark(g.user["id"])
@@ -831,26 +834,26 @@ def executive_report():
     """One-page summary for managers: on screen (printable) or as a PDF; the firewalls the user may see only."""
     from datetime import datetime
 
-    from pyfrc2g_web import executive
+    from pyfrc2g_web.services import executive_report
 
     _, gateways, _, _, site, tag = _filtered_gateways()
     environment = request.args.get("env", "")
-    report = executive.build(db(), gateways, include_global_exceptions=not access.is_restricted())
+    report = executive_report.build(db(), gateways, include_global_exceptions=not firewall_access.is_restricted())
     scope = " · ".join(part for part in (f"environment {environment}" if environment else "",
                                          f"site {site}" if site else "", f"tag {tag}" if tag else "") if part)
     if request.endpoint == "main.executive_pdf":
         db().add_event(g.user["username"], "export", f"executive report {scope or 'all firewalls'}")
-        from pyfrc2g_web import branding
+        from pyfrc2g_web.services import branding
 
-        response = Response(executive.to_pdf(report, scope or "all firewalls", branding.get(db().settings())),
+        response = Response(executive_report.to_pdf(report, scope or "all firewalls", branding.get(db().settings())),
                             mimetype="application/pdf")
         response.headers["Content-Disposition"] = (
             f'attachment; filename="pyfrc2g-executive-{datetime.now():%Y%m%d}.pdf"')
         return response
     return render_template("executive.html", r=report, scope=scope, site=site, tag=tag, environment=environment,
-                           environments=sorted({gw["environment"] for gw in access.visible_gateways(db())
+                           environments=sorted({gw["environment"] for gw in firewall_access.visible_gateways(db())
                                                 if gw["environment"]}),
-                           sites=sorted({gw["site"] for gw in access.visible_gateways(db()) if gw["site"]}))
+                           sites=sorted({gw["site"] for gw in firewall_access.visible_gateways(db()) if gw["site"]}))
 
 
 # ---------------------------------------------------------------------------
@@ -861,9 +864,9 @@ def executive_report():
 @login_required
 def change_review():
     """Rule changes found by the analyses: validate them (ticket, comment) or reject them (to revert)."""
-    from pyfrc2g_web import changereview
+    from pyfrc2g_web.services import change_review
 
-    names = access.visible_names(db())
+    names = firewall_access.visible_names(db())
     if request.method == "POST":
         if not security.can("analyse"):
             abort(403)
@@ -885,17 +888,17 @@ def change_review():
             flash(f"{len(done)} change(s) {'validated' if decision == 'approve' else 'rejected: to revert'}.", "ok")
         return redirect(url_for("main.change_review", status=request.args.get("status", "pending")))
     status = request.args.get("status", "pending")
-    status = status if status in dict(changereview.STATUSES) or status == "all" else "pending"
+    status = status if status in dict(change_review.STATUSES) or status == "all" else "pending"
     firewall = request.args.get("firewall", "")
     everything = db().change_reviews(None, names)
     items = [i for i in everything if (status == "all" or i["status"] == status)
              and (not firewall or i["gateway"] == firewall)]
     for item in items:
-        item["age"] = changereview.age_days(item)
-        item["overdue"] = changereview.is_overdue(item)
+        item["age"] = change_review.age_days(item)
+        item["overdue"] = change_review.is_overdue(item)
     return render_template("change_review.html", items=items, status=status, firewall=firewall,
-                           counts=changereview.counts(everything), statuses=changereview.STATUSES,
-                           names=sorted({i["gateway"] for i in everything}), overdue_days=changereview.OVERDUE_DAYS)
+                           counts=change_review.counts(everything), statuses=change_review.STATUSES,
+                           names=sorted({i["gateway"] for i in everything}), overdue_days=change_review.OVERDUE_DAYS)
 
 
 # ---------------------------------------------------------------------------
@@ -906,16 +909,16 @@ def change_review():
 @login_required
 def search_page():
     """Search the firewalls, rules, NAT, findings, aliases, accepted risks and remediation items the user may see."""
-    from pyfrc2g_web import search
+    from pyfrc2g_web.services import search
 
     query = request.args.get("q", "").strip()[:search.MAX_QUERY]
     sections, info = None, {"searched": 0, "skipped": []}
     if query:
-        sections, info = search.run(db(), access.visible_gateways(db()), query,
-                                    allow_exceptions=security.can("audit") and not access.is_restricted())
+        sections, info = search.run(db(), firewall_access.visible_gateways(db()), query,
+                                    allow_exceptions=security.can("audit") and not firewall_access.is_restricted())
         sections["pages"] = {"total": 0, "hits": search.pages(
-            query, lambda need: (not access.is_restricted()) if need == "unrestricted" else (
-                security.can(need) and (need != "audit" or not access.is_restricted())))}
+            query, lambda need: (not firewall_access.is_restricted()) if need == "unrestricted" else (
+                security.can(need) and (need != "audit" or not firewall_access.is_restricted())))}
         sections["pages"]["total"] = len(sections["pages"]["hits"])
     return render_template("search.html", query=query, sections=sections, labels=dict(search.SECTIONS), info=info,
                            total=sum(s["total"] for s in sections.values()) if sections else 0)
@@ -928,7 +931,7 @@ def search_page():
 def _compare_side(value):
     """'firewall|analysis id' (or 'firewall' = latest analysis) -> (gateway, analysis) or (None, None)."""
     name, _, analysis_id = (value or "").partition("|")
-    gw = next((x for x in access.visible_gateways(db()) if x["name"] == name), None)
+    gw = next((x for x in firewall_access.visible_gateways(db()) if x["name"] == name), None)
     if gw is None:
         return None, None
     analyses = db().analyses(gw["id"])
@@ -946,10 +949,10 @@ def _finding_keys(data):
 @login_required
 def reference():
     """Every firewall against a reference: one firewall taken as the model, or the average of the fleet."""
-    from pyfrc2g_web import exports
-    from pyfrc2g_web import reference as ref
+    from pyfrc2g_web.services import dashboard_export
+    from pyfrc2g_web.services import reference_comparison as ref
 
-    visible = access.visible_gateways(db())
+    visible = firewall_access.visible_gateways(db())
     names = [gw["name"] for gw in visible]
     if request.method == "POST":
         if not security.can("manage"):
@@ -965,7 +968,7 @@ def reference():
     chosen = request.args.get("reference", saved)
     if chosen and chosen not in names:
         chosen = ""
-    result = ref.build(exports.collect(db(), visible), chosen or None)
+    result = ref.build(dashboard_export.collect(db(), visible), chosen or None)
     return render_template("reference.html", result=result, names=names, chosen=chosen, saved=saved)
 
 
@@ -975,10 +978,10 @@ def compare():
     """Show the differences between two analyses (rules, NAT, findings)."""
     from pyfrc2g.analysis.compare import compare_nat, compare_rules
 
-    from pyfrc2g_web import exceptions as accepted
+    from pyfrc2g_web.services import accepted_risks as accepted
 
     choices = []
-    for gw in access.visible_gateways(db()):
+    for gw in firewall_access.visible_gateways(db()):
         choices.append({"name": gw["name"], "analyses": db().analyses(gw["id"])})
     gw_a, analysis_a = _compare_side(request.args.get("a"))
     gw_b, analysis_b = _compare_side(request.args.get("b"))
@@ -1014,13 +1017,13 @@ def compare():
 @login_required
 def findings_export(name, fmt):
     """The findings of the latest analysis as SARIF 2.1.0 (fmt "sarif") or OSCAL assessment results ("oscal")."""
-    from pyfrc2g_web import findingsexport
+    from pyfrc2g_web.services import findings_export
 
     gw = _gateway_or_404(name)
     data = _latest_data(gw)
-    if fmt not in findingsexport.FORMATS or data is None:
+    if fmt not in findings_export.FORMATS or data is None:
         abort(404)
-    content, mime, filename = findingsexport.build(fmt, gw["name"], data)
+    content, mime, filename = findings_export.build(fmt, gw["name"], data)
     db().add_event(g.user["username"], "export", f"{fmt} {gw['name']}")
     response = Response(content, mimetype=mime)
     response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -1034,25 +1037,25 @@ def export(fmt):
     management or auditor."""
     from datetime import datetime
 
-    from pyfrc2g_web import branding, exports
+    from pyfrc2g_web.services import branding, dashboard_export
 
     if fmt not in ("xlsx", "pdf"):
         abort(404)
     audience = request.args.get("audience", "technical")
-    if audience not in exports.AUDIENCE_KEYS:
+    if audience not in dashboard_export.AUDIENCE_KEYS:
         abort(400)
     _, gateways, _, _, site, tag = _filtered_gateways()
     scope = " · ".join(part for part in (f"site {site}" if site else "", f"tag {tag}" if tag else "") if part)
     logo = branding.get(db().settings())
     if audience == "management" and fmt == "pdf":  # The executive report is the management PDF.
-        from pyfrc2g_web import executive
+        from pyfrc2g_web.services import executive_report
 
-        report = executive.build(db(), gateways, include_global_exceptions=not access.is_restricted())
-        content, mime = executive.to_pdf(report, scope or "all firewalls", logo), "application/pdf"
+        report = executive_report.build(db(), gateways, include_global_exceptions=not firewall_access.is_restricted())
+        content, mime = executive_report.to_pdf(report, scope or "all firewalls", logo), "application/pdf"
     else:
-        items = exports.collect(db(), gateways)
-        content, mime = exports.build(fmt, items, scope or "all firewalls", logo, audience,
-                                      exports.extras(db(), items, audience))
+        items = dashboard_export.collect(db(), gateways)
+        content, mime = dashboard_export.build(fmt, items, scope or "all firewalls", logo, audience,
+                                      dashboard_export.extras(db(), items, audience))
     db().add_event(g.user["username"], "export", f"{audience} {fmt} {scope or 'all firewalls'}")
     response = Response(content, mimetype=mime)
     name = "report" if audience == "technical" else audience
@@ -1085,7 +1088,7 @@ def _clean_due(value):
 @permission_required("analyse")
 def track_finding(name):
     """Assign a finding of the Audit tab to somebody, with a due date: it is followed until it disappears."""
-    from pyfrc2g_web import exceptions as accepted
+    from pyfrc2g_web.services import accepted_risks as accepted
 
     gw = _gateway_or_404(name)
     analysis = db().analysis(request.form.get("analysis_id", type=int) or 0)
@@ -1132,16 +1135,16 @@ def review_plans():
     """Periodic reviews ("review the DMZ rules every 90 days"): owner, next due date, mark done."""
     from datetime import date
 
-    from pyfrc2g_web import reviewplans
+    from pyfrc2g_web.services import review_plans
 
-    names = access.visible_names(db())
+    names = firewall_access.visible_names(db())
     known = {gw["name"] for gw in db().gateways()}
     if request.method == "POST":
         if not security.can("analyse"):
             abort(403)
         action = request.form.get("action", "create")
         if action == "create":
-            values, error = reviewplans.validate(request.form, names)
+            values, error = review_plans.validate(request.form, names)
             if error:
                 flash(error, "error")
             else:
@@ -1151,12 +1154,12 @@ def review_plans():
                 flash("Review planned.", "ok")
         else:
             plan = db().review_plan(request.form.get("id", type=int) or 0)
-            if plan is None or not reviewplans.visible(plan, names, known, access.is_restricted()):
+            if plan is None or not review_plans.visible(plan, names, known, firewall_access.is_restricted()):
                 abort(404)
             if action == "done":
                 today = date.today()
                 db().complete_review_plan(plan["id"], today.isoformat(),
-                                          reviewplans.next_after(today, plan["period_days"]), g.user["username"],
+                                          review_plans.next_after(today, plan["period_days"]), g.user["username"],
                                           request.form.get("note", "").strip()[:500])
                 db().add_event(g.user["username"], "review done", plan["title"])
                 flash("Review done: the next one is planned.", "ok")
@@ -1167,11 +1170,11 @@ def review_plans():
                 db().add_event(g.user["username"], "review plan deleted", plan["title"])
                 flash("Review plan deleted.", "ok")
         return redirect(url_for("main.review_plans"))
-    plans = [p for p in db().review_plans() if reviewplans.visible(p, names, known, access.is_restricted())]
+    plans = [p for p in db().review_plans() if review_plans.visible(p, names, known, firewall_access.is_restricted())]
     for plan in plans:
-        plan["state"], plan["left"] = reviewplans.status(plan)
-    return render_template("review_plans.html", plans=plans, counts=reviewplans.stats(plans),
-                           periods=reviewplans.PERIODS, firewalls=sorted(names),
+        plan["state"], plan["left"] = review_plans.status(plan)
+    return render_template("review_plans.html", plans=plans, counts=review_plans.stats(plans),
+                           periods=review_plans.PERIODS, firewalls=sorted(names),
                            people=sorted({u["username"] for u in db().users()}))
 
 
@@ -1212,7 +1215,7 @@ def _resolve_assignee(assignee):
     """(assignee, away): a team name becomes "team:NAME"; somebody who is away is replaced by their delegate
     (`away` is then the name of the absent person, else "")."""
     assignee = teams.normalise(db(), assignee)
-    delegate = prefs.delegate_of(db(), assignee)
+    delegate = preferences.delegate_of(db(), assignee)
     if delegate and delegate.lower() != assignee.lower():
         return delegate, assignee
     return assignee, ""
@@ -1220,11 +1223,11 @@ def _resolve_assignee(assignee):
 
 def _tell_assignee(item, assignee, who):
     """A notice for the new assignee (every member of a team), if it is a user who may see the firewall."""
-    from pyfrc2g_web import notices
+    from pyfrc2g_web.services import notices
 
     for name in teams.members(db(), assignee):
         user = next((u for u in db().users() if u["username"].lower() == name.lower()), None)
-        if user and item["gateway"] in access.visible_names(db(), user):
+        if user and item["gateway"] in firewall_access.visible_names(db(), user):
             notices.notify(db(), user["username"], "assigned",
                            f"{who} assigned you {item['check_name']} on {item['gateway']}",
                            url_for("main.remediation_item", item_id=item["id"]), who, item["gateway"])
@@ -1268,7 +1271,7 @@ def _bulk_remediation(visible):
 def remediation_item(item_id):
     """One tracked finding: who has it, the discussion, and what changed."""
     item = db().remediation(item_id)
-    if item is None or item["gateway"] not in access.visible_names(db()):
+    if item is None or item["gateway"] not in firewall_access.visible_names(db()):
         abort(404)
     if request.method == "POST":
         action = request.form.get("action", "")
@@ -1280,7 +1283,7 @@ def remediation_item(item_id):
             if not body:
                 flash("Write a comment first.", "error")
             else:
-                from pyfrc2g_web import notices
+                from pyfrc2g_web.services import notices
 
                 db().add_remediation_comment(item["id"], who, body)
                 db().add_event(who, "remediation comment", f"{item['gateway']}: {item['check_name']}")
@@ -1307,7 +1310,7 @@ def remediation_item(item_id):
 @login_required
 def remediation_list():
     """The findings that are being fixed: who, until when, and whether the analyses confirm the fix."""
-    visible = access.visible_names(db())
+    visible = firewall_access.visible_names(db())
     if request.method == "POST":
         if not security.can("analyse"):
             abort(403)
@@ -1351,7 +1354,7 @@ def remediation_list():
 
 def _latest_data(gateway):
     """Return the latest analysis of a firewall, with the accepted risks applied (None if never analysed)."""
-    from pyfrc2g_web import exceptions as accepted
+    from pyfrc2g_web.services import accepted_risks as accepted
 
     analyses = db().analyses(gateway["id"])
     if not analyses:
@@ -1361,9 +1364,9 @@ def _latest_data(gateway):
 
 def _recert_refresh(visible):
     """Close the requests whose rule has gone, from the latest analyses."""
-    from pyfrc2g_web import recertification
+    from pyfrc2g_web.services import recertification
 
-    by_name = {gw["name"]: gw for gw in access.visible_gateways(db()) if gw["name"] in visible}
+    by_name = {gw["name"]: gw for gw in firewall_access.visible_gateways(db()) if gw["name"] in visible}
     cache = {}
 
     def latest(name):
@@ -1378,9 +1381,9 @@ def _recert_refresh(visible):
 @login_required
 def recertify():
     """The rules whose owner is the signed-in user: still needed (keep) or to remove."""
-    from pyfrc2g_web import notices, recertification
+    from pyfrc2g_web.services import notices, recertification
 
-    visible = access.visible_names(db())
+    visible = firewall_access.visible_names(db())
     me = g.user["username"]
     if request.method == "POST":
         decision = request.form.get("decision", "")
@@ -1421,11 +1424,12 @@ def recertify_all():
     import csv
     import io
 
-    from pyfrc2g_web import csvsafe, exports, notices, recertification
+    from pyfrc2g_web import csv_sanitizer
+    from pyfrc2g_web.services import dashboard_export, notices, recertification
 
     if not (security.can("analyse") or security.can("audit")):
         abort(403)
-    visible = access.visible_names(db())
+    visible = firewall_access.visible_names(db())
     if request.method == "POST":
         if not security.can("analyse"):
             abort(403)
@@ -1435,9 +1439,9 @@ def recertify_all():
             flash(f"{told} person(s) reminded.", "ok")
         else:
             wanted = request.form.get("firewall", "")
-            gateways = [gw for gw in access.visible_gateways(db()) if not wanted or gw["name"] == wanted]
-            summary = recertification.request_campaign(db(), exports.collect(db(), gateways), g.user["username"],
-                                                       notices, link)
+            gateways = [gw for gw in firewall_access.visible_gateways(db()) if not wanted or gw["name"] == wanted]
+            summary = recertification.request_campaign(db(), dashboard_export.collect(db(), gateways),
+                                                       g.user["username"], notices, link)
             db().add_event(g.user["username"], "recertification requested",
                            f"{summary['created']} rule(s) on {summary['firewalls']} firewall(s)")
             note = f"{summary['created']} rule(s) to recertify on {summary['firewalls']} firewall(s)."
@@ -1455,7 +1459,7 @@ def recertify_all():
         writer.writerow(["FIREWALL", "RULE", "OWNER", "STATUS", "REQUESTED", "REQUESTED BY", "DECIDED", "DECIDED BY",
                          "COMMENT"])
         for i in items:
-            writer.writerow([csvsafe.cell(v) for v in (i["gateway"], i["rule"], i["owner"], i["status"],
+            writer.writerow([csv_sanitizer.cell(v) for v in (i["gateway"], i["rule"], i["owner"], i["status"],
                                                        i["requested"], i["requested_by"], i["decided"],
                                                        i["decided_by"], i["comment"])])
         db().add_event(g.user["username"], "export", "recertification")
@@ -1478,12 +1482,12 @@ def recertify_all():
 @login_required
 def review_rules(name):
     """Owner, ticket and review date of the rules of a firewall."""
-    from pyfrc2g_web import review
+    from pyfrc2g_web.services import rule_ownership
 
     gw = _gateway_or_404(name)
     data = _latest_data(gw)
     months = int(db().settings().get("review_months") or 0)
-    items = review.rows(data, db().rule_notes(gw["name"]), months) if data else []
+    items = rule_ownership.rows(data, db().rule_notes(gw["name"]), months) if data else []
     if request.method == "POST":
         action = request.form.get("action", "")
         if action == "months":
@@ -1521,7 +1525,7 @@ def review_rules(name):
         return redirect(url_for("main.review_rules", name=gw["name"], status=request.args.get("status", "")))
     status = request.args.get("status", "")
     shown = [i for i in items if not status or (i.get("temp") if status == "temporary" else i["status"] == status)]
-    return render_template("review.html", gw=gw, items=shown, counts=review.counts(items), months=months,
+    return render_template("review.html", gw=gw, items=shown, counts=rule_ownership.counts(items), months=months,
                            status=status, total=len(items))
 
 
@@ -1530,10 +1534,10 @@ def review_rules(name):
 @login_required
 def cleanup_overview():
     """Dead rules, duplicates and objects to tidy on every firewall the user may see, worst first."""
-    from pyfrc2g_web import cleanup, exports
+    from pyfrc2g_web.services import cleanup, dashboard_export
 
     _, gateways, sites, tags, site, tag = _filtered_gateways()
-    items = exports.collect(db(), gateways)
+    items = dashboard_export.collect(db(), gateways)
     notes = {gw["name"]: db().rule_notes(gw["name"]) for gw in gateways}
     result = cleanup.fleet(items, notes)
     if request.endpoint == "main.cleanup_overview_csv":
@@ -1550,7 +1554,7 @@ def cleanup_overview():
 @login_required
 def cleanup_plan(name):
     """Findings about rules that can be removed or tidied, with the score without them."""
-    from pyfrc2g_web import cleanup
+    from pyfrc2g_web.services import cleanup
 
     gw = _gateway_or_404(name)
     data = _latest_data(gw)
@@ -1568,9 +1572,9 @@ def cleanup_plan(name):
 @login_required
 def flows():
     """Can A reach B on port P? Evaluated on the stored rules of the firewalls the user may see."""
-    from pyfrc2g_web import flows as flow_search
+    from pyfrc2g_web.services import flow_search as flow_search
 
-    gateways = access.visible_gateways(db())
+    gateways = firewall_access.visible_gateways(db())
     form = {key: request.args.get(key, "").strip() for key in ("firewall", "source", "destination", "protocol",
                                                                 "port")}
     results, error = [], ""
@@ -1599,25 +1603,25 @@ def flows():
 @login_required
 def simulate_rule():
     """What if this rule was added to a firewall? The audit of the stored rules, before and after."""
-    from pyfrc2g_web import flows as flow_search
-    from pyfrc2g_web import simulate, zones
+    from pyfrc2g_web.services import flow_search as flow_search
+    from pyfrc2g_web.services import rule_simulation, zones
 
-    gateways = access.visible_gateways(db())
+    gateways = firewall_access.visible_gateways(db())
     names = ("firewall", "interface", "action", "source", "destination", "protocol", "port", "position", "comment")
     form = {key: request.args.get(key, "").strip() for key in names}
     form["action"] = form["action"] or "pass"
     gw = next((x for x in gateways if x["name"] == form["firewall"]), None)
     data = _latest_data(gw) if gw else None
-    choices = simulate.interfaces(data) if data else []
+    choices = rule_simulation.interfaces(data) if data else []
     result, error, batch = None, "", None
     if request.method == "POST" and data:  # A file of changes (add / delete / disable rules), before and after.
         upload = request.files.get("file")
         text = (upload.read(200_001).decode("utf-8", "replace") if upload and upload.filename
                 else request.form.get("text", ""))
         try:
-            batch = simulate.simulate_changes(data, db().settings(), simulate.parse_changes(text),
+            batch = rule_simulation.simulate_changes(data, db().settings(), rule_simulation.parse_changes(text),
                                               zones.gateway_levels(db(), gw))
-        except (simulate.SimulationError, flow_search.FlowError) as e:
+        except (rule_simulation.SimulationError, flow_search.FlowError) as e:
             error = str(e)
         else:
             db().add_event(g.user["username"], "changes simulated",
@@ -1626,9 +1630,9 @@ def simulate_rule():
     if request.args.get("run") and data:
         position = int(form["position"]) if form["position"].isascii() and form["position"].isdigit() else None
         try:
-            result = simulate.run(data, db().settings(), form["interface"], form, position,
+            result = rule_simulation.run(data, db().settings(), form["interface"], form, position,
                                   zones.gateway_levels(db(), gw))
-        except (simulate.SimulationError, flow_search.FlowError) as e:
+        except (rule_simulation.SimulationError, flow_search.FlowError) as e:
             error = str(e)
         else:
             db().add_event(g.user["username"], "rule simulated",
@@ -1642,7 +1646,7 @@ def simulate_rule():
 @login_required
 def owners_view():
     """Who is responsible for what: firewalls, rules, findings being fixed and accepted risks, per owner."""
-    from pyfrc2g_web import owners
+    from pyfrc2g_web.services import owners
 
     _, gateways, sites, tags, site, tag = _filtered_gateways()
     rows = owners.collect(db(), gateways, expiring_days=current_app.config.get("RISK_REMINDER_DAYS", 14))
@@ -1656,10 +1660,10 @@ def owners_view():
 
 def _compliance_items():
     """(filtered gateways, export items with their latest analysis, site, tag) of the compliance views."""
-    from pyfrc2g_web import exports
+    from pyfrc2g_web.services import dashboard_export
 
     _, gateways, sites, tags, site, tag = _filtered_gateways()
-    return exports.collect(db(), gateways), sites, tags, site, tag
+    return dashboard_export.collect(db(), gateways), sites, tags, site, tag
 
 
 @bp.route("/compliance")
@@ -1673,7 +1677,7 @@ def compliance():
     """
     from datetime import date
 
-    from pyfrc2g_web import compliance as comp
+    from pyfrc2g_web.services import compliance as comp
 
     comp.migrate_legacy(db())
     comp.maybe_snapshot(db())
@@ -1692,7 +1696,7 @@ def compliance():
         label = " · ".join(part for part in (f"site {site}" if site else "", f"tag {tag}" if tag else "") if part)
         history = db().compliance_history(site).get(result["name"], [])
         db().add_event(g.user["username"], "export", f"compliance report {result['name']}")
-        from pyfrc2g_web import branding
+        from pyfrc2g_web.services import branding
 
         response = Response(comp.to_pdf(result, history, label or "all firewalls", branding.get(db().settings())),
                             mimetype="application/pdf")
@@ -1701,7 +1705,7 @@ def compliance():
         return response
     return render_template("compliance.html", results=results, analysed=sum(1 for i in items if i["data"]),
                            sites=sites, tags=tags, site=site, tag=tag, history=db().compliance_history(site),
-                           can_attest=security.can("analyse") and not access.is_restricted(),
+                           can_attest=security.can("analyse") and not firewall_access.is_restricted(),
                            today=date.today().isoformat())
 
 
@@ -1712,9 +1716,9 @@ def compliance_attest():
     import re
     from datetime import date
 
-    from pyfrc2g_web import compliance as comp
+    from pyfrc2g_web.services import compliance as comp
 
-    if access.is_restricted():
+    if firewall_access.is_restricted():
         abort(403)  # An attestation is about the whole framework, not the firewalls of a scope.
     framework = comp.find(db().settings(), request.form.get("framework", ""))
     control = next((c for c in (framework or {}).get("controls", []) if c["id"] == request.form.get("control")
@@ -1744,7 +1748,7 @@ def compliance_attest():
 
 def _framework_choices():
     """Sites, tags, environments and firewall names to suggest in the scope of a framework."""
-    gateways = access.labelled_gateways(db())
+    gateways = firewall_access.labelled_gateways(db())
     return {"sites": sorted({gw["site"] for gw in gateways if gw["site"]}),
             "tags": sorted({t for gw in gateways for t in gw["tags"]}),
             "environments": sorted({gw["environment"] for gw in gateways if gw["environment"]}),
@@ -1755,7 +1759,7 @@ def _framework_choices():
 @admin_required
 def compliance_frameworks():
     """The frameworks: built-in, packs and your own; import, duplicate, export, switch off, scope."""
-    from pyfrc2g_web import compliance as comp
+    from pyfrc2g_web.services import compliance as comp
 
     comp.migrate_legacy(db())
     db().set_meta("onboarding:frameworks", "1")  # Looked at: that step of the getting-started list is done.
@@ -1765,7 +1769,7 @@ def compliance_frameworks():
 
 def _framework_from_form(form, name):
     """The framework of the edit form (controls in rows c<i>_id, c<i>_title, ...); raises FrameworkError."""
-    from pyfrc2g_web import compliance as comp
+    from pyfrc2g_web.services import compliance as comp
 
     controls = []
     for i in range(min(form.get("rows", type=int, default=0), 120)):
@@ -1783,8 +1787,8 @@ def _framework_from_form(form, name):
 @admin_required
 def compliance_framework_edit():
     """Create or edit a framework of your own (name fixed once created); the scope of any framework."""
-    from pyfrc2g_web import compliance as comp
-    from pyfrc2g_web import frameworks as legacy
+    from pyfrc2g_web.services import compliance as comp
+    from pyfrc2g_web.services import frameworks as legacy
 
     name = request.args.get("name", "").strip()  # The framework being edited; a new one is named in the form.
     existing = comp.find(db().settings(), name) if name else None
@@ -1819,7 +1823,7 @@ def compliance_framework_edit():
 @bp.route("/compliance/frameworks/duplicate", methods=["POST"])
 @admin_required
 def compliance_framework_duplicate():
-    from pyfrc2g_web import compliance as comp
+    from pyfrc2g_web.services import compliance as comp
 
     source = comp.find(db().settings(), request.form.get("name", ""))
     if source is None:
@@ -1838,7 +1842,7 @@ def compliance_framework_duplicate():
 @bp.route("/compliance/frameworks/delete", methods=["POST"])
 @admin_required
 def compliance_framework_delete():
-    from pyfrc2g_web import compliance as comp
+    from pyfrc2g_web.services import compliance as comp
 
     framework = comp.find(db().settings(), request.form.get("name", ""))
     if framework is None or framework["source"] != "custom":
@@ -1852,7 +1856,7 @@ def compliance_framework_delete():
 @bp.route("/compliance/frameworks/toggle", methods=["POST"])
 @admin_required
 def compliance_framework_toggle():
-    from pyfrc2g_web import compliance as comp
+    from pyfrc2g_web.services import compliance as comp
 
     framework = comp.find(db().settings(), request.form.get("name", ""))
     if framework is None:
@@ -1868,7 +1872,7 @@ def compliance_framework_toggle():
 def compliance_framework_export():
     import re
 
-    from pyfrc2g_web import compliance as comp
+    from pyfrc2g_web.services import compliance as comp
 
     framework = comp.find(db().settings(), request.args.get("name", ""))
     if framework is None:
@@ -1883,7 +1887,7 @@ def compliance_framework_export():
 @admin_required
 def compliance_framework_import():
     """Import a framework file (YAML or JSON), uploaded or pasted."""
-    from pyfrc2g_web import compliance as comp
+    from pyfrc2g_web.services import compliance as comp
 
     upload = request.files.get("file")
     text = upload.read(comp.MAX_FILE_BYTES + 1).decode("utf-8", "replace") if upload and upload.filename \
@@ -1949,7 +1953,7 @@ def run(run_id):
     item = db().run(run_id)
     if item is None:
         abort(404)
-    if not access.run_visible(db(), item):
+    if not firewall_access.run_visible(db(), item):
         abort(404)
     return render_template("run.html", run=item, active=item["status"] in ("queued", "running"))
 
@@ -1964,13 +1968,13 @@ def _account_page(**extra):
     from pyfrc2g_web.oidc import is_sso_user
 
     state = db().mfa(g.user["id"])
-    context = {"prefs": prefs.get(db(), g.user["id"]),
+    context = {"prefs": preferences.get(db(), g.user["id"]),
                "mail_on": bool(getattr(db(), "notifier", None) and db().notifier.cfg["smtp"]),
                "colleagues": sorted(u["username"] for u in db().users()
                                     if not u.get("disabled") and u["id"] != g.user["id"]),
-               "sso": is_sso_user(g.user), "scope_text": access.describe(access.user_scope()),
+               "sso": is_sso_user(g.user), "scope_text": firewall_access.describe(firewall_access.user_scope()),
                "tokens": db().api_tokens(g.user["id"]), "expiries": api.EXPIRY_CHOICES, "new_token": None,
-               "mfa_enabled": state["enabled"], "mfa_left": len(state["recovery"]),
+               "mfa_enabled": state["enabled"], "mfa_algo": state["algo"], "mfa_left": len(state["recovery"]),
                "mfa_required": mfa.required_for(g.user), "mfa_setup": None, "recovery_codes": None}
     context.update(extra)
     response = Response(render_template("account.html", **context))
@@ -2011,23 +2015,23 @@ def account():
 @login_required
 def account_prefs():
     """E-mail address for the notices and the absence (with its delegate)."""
-    from pyfrc2g_web import notify
+    from pyfrc2g_web.services import notify
 
     form = request.form
     try:
         cfg = db().notifier.cfg if getattr(db(), "notifier", None) else None
-        email = prefs.parse_email(form.get("email"), notify.parse_recipients, cfg)
-        absence = prefs.parse_absence(form.get("absence_from"), form.get("absence_to"), form.get("delegate"),
+        email = preferences.parse_email(form.get("email"), notify.parse_recipients, cfg)
+        absence = preferences.parse_absence(form.get("absence_from"), form.get("absence_to"), form.get("delegate"),
                                       [u["username"] for u in db().users() if not u.get("disabled")],
                                       g.user["username"])
         if form.get("notify_email") == "1" and not email:
-            raise prefs.PrefsError("Give an e-mail address to receive the notices by e-mail.")
-    except prefs.PrefsError as e:
+            raise preferences.PrefsError("Give an e-mail address to receive the notices by e-mail.")
+    except preferences.PrefsError as e:
         flash(str(e), "error")
         return redirect(url_for("main.account"))
-    prefs.save(db(), g.user["id"], email, form.get("notify_email") == "1", absence)
+    preferences.save(db(), g.user["id"], email, form.get("notify_email") == "1", absence)
     db().add_event(g.user["username"], "preferences changed", "absence set" if absence else "")
-    moved = prefs.apply_delegation(db()) if absence else 0
+    moved = preferences.apply_delegation(db()) if absence else 0
     flash("Saved." + (f" {moved} finding(s) handed to {absence['delegate']}." if moved else ""), "ok")
     return redirect(url_for("main.account"))
 
@@ -2041,7 +2045,7 @@ def _second_factor_ok(code):
     if throttle.blocked(*keys):
         return False
     state = db().mfa(user["id"])
-    step = mfa.verify(state["secret"], code, state["last"]) if state["secret"] else None
+    step = mfa.verify(state["secret"], code, state["last"], algorithm=state["algo"]) if state["secret"] else None
     if step is not None and db().use_totp_step(user["id"], step):
         throttle.reset(*keys)
         return True
@@ -2053,6 +2057,16 @@ def _second_factor_ok(code):
         return True
     throttle.fail(*keys)
     return False
+
+
+def _sha1_hint(secret, code):
+    """Why a code was refused at enrolment, when the app computes SHA-1 whatever the QR code says."""
+    from pyfrc2g_web import mfa
+
+    if mfa.is_sha1_code(secret, code):
+        return (" This code is a SHA-1 code: your app ignores the algorithm of the QR code and SHA-1 is no longer "
+                "accepted. Use another authenticator app (Aegis, FreeOTP, Bitwarden...), or ask an administrator.")
+    return ""
 
 
 @bp.route("/account/mfa", methods=["POST"])
@@ -2072,17 +2086,39 @@ def account_mfa():
         link = mfa.uri(secret, g.user["username"])
         return _account_page(mfa_setup={"secret": mfa.spaced(secret), "uri": link, "svg": mfa.qr_svg(link)})
     if action == "confirm" and not state["enabled"] and state["secret"]:
-        step = mfa.verify(state["secret"], code)
+        step, algorithm = mfa.detect(state["secret"], code)
         if step is None:
             link = mfa.uri(state["secret"], g.user["username"])
-            flash("That code is not right: check the clock of your phone and try again.", "error")
+            flash("That code is not right: check the clock of your phone and try again."
+                  + _sha1_hint(state["secret"], code), "error")
             return _account_page(mfa_setup={"secret": mfa.spaced(state["secret"]), "uri": link,
                                             "svg": mfa.qr_svg(link)})
         codes = mfa.new_recovery_codes()
-        db().enable_totp(g.user["id"], step, [mfa.hash_code(c) for c in codes])
-        db().add_event(g.user["username"], "mfa enabled")
+        db().enable_totp(g.user["id"], step, [mfa.hash_code(c) for c in codes], algorithm)
+        db().add_event(g.user["username"], "mfa enabled", algorithm)
         flash("Two-factor authentication is on.", "ok")
         return _account_page(recovery_codes=codes)
+    if action == "upgrade_begin" and state["enabled"]:
+        if not security.check_password(g.user, request.form.get("current", "")) or not _second_factor_ok(code):
+            flash("Password or code is wrong.", "error")
+            return redirect(url_for("main.account"))
+        secret = mfa.new_secret()
+        db().begin_upgrade(g.user["id"], secret)
+        link = mfa.uri(secret, g.user["username"])
+        return _account_page(mfa_setup={"secret": mfa.spaced(secret), "uri": link, "svg": mfa.qr_svg(link),
+                                        "upgrade": True})
+    if action == "upgrade_confirm" and state["enabled"] and state["pending"]:
+        step, algorithm = mfa.detect(state["pending"], code)
+        if step is None:
+            link = mfa.uri(state["pending"], g.user["username"])
+            flash("That code is not right: check the clock of your phone and try again."
+                  + _sha1_hint(state["pending"], code), "error")
+            return _account_page(mfa_setup={"secret": mfa.spaced(state["pending"]), "uri": link,
+                                            "svg": mfa.qr_svg(link), "upgrade": True})
+        db().finish_upgrade(g.user["id"], state["pending"], algorithm, step)
+        db().add_event(g.user["username"], "mfa algorithm changed", f"{state['algo']} -> {algorithm}")
+        flash("Your codes now use SHA-256.", "ok")
+        return redirect(url_for("main.account"))
     if action in ("regenerate", "disable") and state["enabled"]:
         if not security.check_password(g.user, request.form.get("current", "")) or not _second_factor_ok(code):
             flash("Password or code is wrong.", "error")
@@ -2100,6 +2136,8 @@ def account_mfa():
             return _account_page(recovery_codes=codes)
     elif action == "cancel" and not state["enabled"]:
         db().disable_totp(g.user["id"])  # Drops an unconfirmed secret.
+    elif action == "cancel":
+        db().cancel_upgrade(g.user["id"])  # Drops an unconfirmed switch of algorithm.
     return redirect(url_for("main.account"))
 
 
@@ -2221,7 +2259,7 @@ def delete_view(view_id):
 def remediation_preview(item_id):
     """A tracked finding as a fragment for the side panel of the list: no need to leave the list to read it."""
     item = db().remediation(item_id)
-    if item is None or item["gateway"] not in access.visible_names(db()):
+    if item is None or item["gateway"] not in firewall_access.visible_names(db()):
         abort(404)
     item["overdue"], item["age"] = remediation.is_overdue(item), remediation.days_open(item)
     comments = db().remediation_comments(item_id)

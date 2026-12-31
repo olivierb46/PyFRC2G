@@ -23,7 +23,8 @@ from datetime import date
 from flask import Blueprint, Response, abort, current_app, g, jsonify, request
 from werkzeug.exceptions import HTTPException
 
-from pyfrc2g_web import access, security
+from pyfrc2g_web import security
+from pyfrc2g_web.services import firewall_access
 
 PREFIX = "pfa_"
 MAX_TOKENS_PER_USER = 10
@@ -75,7 +76,9 @@ def _authenticate():
         current_app.throttle.fail(key)
         abort(401, "Invalid, expired or revoked token.")
     g.user, g.session_token, g.api_token = user, None, row
-    if (row["last_used"] or "")[:16] != _now()[:16]:  # At most one write a minute.
+    from pyfrc2g_web.models import now
+
+    if (row["last_used"] or "")[:16] != now()[:16]:  # At most one write a minute.
         db().touch_api_token(row["id"])
 
 
@@ -89,12 +92,6 @@ def _signed_in_recently(user):
     except ValueError:
         return False
     return datetime.now() - last < timedelta(days=current_app.config.get("OIDC_TOKEN_IDLE_DAYS", 30))
-
-
-def _now():
-    from pyfrc2g_web.db import now
-
-    return now()
 
 
 def token_required(permission=None):
@@ -117,20 +114,20 @@ def _summary(gw):
 
 
 def _gateway(name):
-    return access.require_gateway(name)  # 404 also outside the scope of the owner.
+    return firewall_access.require_gateway(name)  # 404 also outside the scope of the owner.
 
 
 @bp.route("/me")
 @token_required()
 def me():
-    return jsonify(username=g.user["username"], role=g.user["role"], scope=access.user_scope(),
+    return jsonify(username=g.user["username"], role=g.user["role"], scope=firewall_access.user_scope(),
                    token={"name": g.api_token["name"], "expires": g.api_token["expires"]})
 
 
 @bp.route("/firewalls")
 @token_required()
 def firewalls():
-    return jsonify(firewalls=[_summary(gw) for gw in access.visible_gateways(db())])
+    return jsonify(firewalls=[_summary(gw) for gw in firewall_access.visible_gateways(db())])
 
 
 @bp.route("/firewalls/<name>")
@@ -155,14 +152,14 @@ def firewall(name):
 @token_required()
 def findings_export(name, fmt):
     """Findings of the latest analysis as SARIF 2.1.0 (sarif) or OSCAL assessment results (oscal)."""
-    from pyfrc2g_web import findingsexport
     from pyfrc2g_web.routes import _latest_data
+    from pyfrc2g_web.services import findings_export
 
     gw = _gateway(name)
     data = _latest_data(gw)
-    if fmt not in findingsexport.FORMATS or data is None:
+    if fmt not in findings_export.FORMATS or data is None:
         abort(404)
-    content, mime, _ = findingsexport.build(fmt, gw["name"], data)
+    content, mime, _ = findings_export.build(fmt, gw["name"], data)
     return Response(content, mimetype=mime)
 
 
@@ -196,7 +193,7 @@ def upload():
     from pyfrc2g_web import jobs
     from pyfrc2g_web.routes import _upload_hints
 
-    if access.is_restricted():
+    if firewall_access.is_restricted():
         abort(403, "A user limited to some firewalls cannot add new ones.")
     file = request.files.get("file")
     fmt = request.form.get("format", "auto")
@@ -224,7 +221,7 @@ def run(run_id):
     item = db().run(run_id)
     if item is None:
         abort(404, "Unknown run.")
-    if not access.run_visible(db(), item):
+    if not firewall_access.run_visible(db(), item):
         abort(404, "Unknown run.")
     keys = ("id", "kind", "label", "status", "queued", "started", "finished", "exit_code", "gateways")
     return jsonify({k: item.get(k) for k in keys})

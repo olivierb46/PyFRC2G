@@ -34,20 +34,23 @@
   <p>1. Scan this code with your authenticator app (Aegis, FreeOTP, Google or Microsoft Authenticator, Bitwarden, 1Password…).</p>
   {% if mfa_setup.svg %}<div class="qr">{{ mfa_setup.svg|safe }}</div>{% else %}<p class="muted">The QR code is not available on this server: add the key by hand.</p>{% endif %}
   <p class="help">Or enter this key by hand (time-based, 6 digits, 30 seconds): <code class="mono">{{ mfa_setup.secret }}</code></p>
-  <form method="post" action="{{ url_for('main.account_mfa') }}">{{ csrf() }}<input type="hidden" name="action" value="confirm">
+  <form method="post" action="{{ url_for('main.account_mfa') }}">{{ csrf() }}<input type="hidden" name="action" value="{{ 'upgrade_confirm' if mfa_setup.upgrade else 'confirm' }}">
     <label for="mfa_code">2. Type the code shown by the app</label>
     <input type="text" id="mfa_code" name="code" class="w-sm" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required autofocus>
-    <div class="form-actions"><button class="btn">Turn on</button>
+    <div class="form-actions"><button class="btn">{{ 'Switch' if mfa_setup.upgrade else 'Turn on' }}</button>
       <button class="btn secondary" name="action" value="cancel" formnovalidate>Cancel</button></div>
   </form>
   {% elif mfa_enabled %}
-  <p>At sign-in, your password is followed by a code from your authenticator app. {{ mfa_left }} recovery code(s) left.</p>
+  <p>At sign-in, your password is followed by a code from your authenticator app. {{ mfa_left }} recovery code(s) left.
+    <span class="muted">Codes: {{ 'HMAC-SHA-1' if mfa_algo == 'SHA1' else 'HMAC-SHA-' + mfa_algo[3:] }}.</span></p>
+  {% if mfa_algo == 'SHA1' %}<div class="flash error"><b>Switch to SHA-256 now.</b> Your codes use SHA-1, which is retired (it leaves the NIST transition timelines in 2031). Until you switch, this page is the only one you can open. Enter your password and a code, then scan the new QR code: your recovery codes stay valid. If your authenticator app only computes SHA-1 codes, use another app (Aegis, FreeOTP, Bitwarden...) or ask an administrator to reset your second factor.</div>{% endif %}
   <form method="post" action="{{ url_for('main.account_mfa') }}">{{ csrf() }}
     <div class="grid cols-2">
       <div><label for="mfa_pw">Current password</label><input type="password" id="mfa_pw" name="current" autocomplete="current-password" required></div>
       <div><label for="mfa_off">Code (or a recovery code)</label><input type="text" id="mfa_off" name="code" autocomplete="one-time-code" maxlength="20" required></div>
     </div>
     <div class="form-actions"><button class="btn secondary" name="action" value="regenerate">New recovery codes</button>
+      {% if mfa_algo == 'SHA1' %}<button class="btn secondary" name="action" value="upgrade_begin">Switch to SHA-256</button>{% endif %}
       {% if not mfa_required %}<button class="btn danger" name="action" value="disable">Turn off</button>{% endif %}</div>
     {% if mfa_required %}<div class="help">The policy of this server requires two-factor authentication: it cannot be turned off.</div>{% endif %}
   </form>

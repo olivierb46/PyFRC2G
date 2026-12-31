@@ -86,7 +86,7 @@ class LoginGuard:
         return len(addresses)
 
     def _alert(self, username, count):
-        from pyfrc2g_web import notify
+        from pyfrc2g_web.services import notify
 
         db = self.app.db
         db.add_event("system", "account under attack", f"{username}: {count} failed sign-ins within an hour")

@@ -10,7 +10,8 @@ Each user chooses (account menu); by default administrators and auditors start i
 
 from flask import current_app, g, request, url_for
 
-from pyfrc2g_web import access, security
+from pyfrc2g_web import security
+from pyfrc2g_web.services import firewall_access
 
 # (key, title, icon, tabs); a tab is (label, endpoint, other endpoint prefixes that keep it active, permission,
 # expert only). permission: None = everybody, "manage", "audit" (and not restricted to some firewalls),
@@ -75,7 +76,7 @@ def _allowed(permission):
         return True
     if permission == "manage":
         return security.can("manage")
-    return security.can("manage") or (security.can("audit") and not access.is_restricted())
+    return security.can("manage") or (security.can("audit") and not firewall_access.is_restricted())
 
 
 def model(pending_changes=0, mode="expert"):
@@ -113,7 +114,7 @@ def current_model():
     """The menu of the request (computed once): the view of the signed-in user, expert when nobody is signed in."""
     if "nav_model" not in g:
         mode = mode_of(current_app.db, g.user) if g.get("user") else "expert"
-        g.nav_model = model(access.pending_changes(), mode)
+        g.nav_model = model(firewall_access.pending_changes(), mode)
     return g.nav_model
 
 

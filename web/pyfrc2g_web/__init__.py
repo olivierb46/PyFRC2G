@@ -3,7 +3,7 @@ PyFRC2G-Web: Flask web application for PyFRC2G (firewall dashboard, analyses wit
 graphs, firewall API configuration, configuration file uploads, users).
 
 Analyses are run by the PyFRC2G engine (package pyfrc2g); everything is stored in an SQLite
-database whose sensitive content is encrypted (see crypto.py and db.py).
+database whose sensitive content is encrypted (see crypto.py and models.py).
 
     export PYFRC2G_SECRET_KEY=...             # encryption key (Fernet key or passphrase)
     pyfrc2g-web --create-admin admin          # first administrator (password prompted)
@@ -15,9 +15,9 @@ import os
 import sys
 from datetime import timedelta
 
-__version__ = "1.9.0"
+__version__ = "1.10.0"
 MIN_ENGINE_VERSION = (2, 6, 0)
-ENGINE_URL = "git+https://github.com/olivierb46/PyFRC2G.git@v2.6.0#subdirectory=engine"
+ENGINE_URL = "git+https://github.com/olivierb46/PyFRC2G.git@v2.7.0#subdirectory=engine"
 
 WEB_PACKAGES = (("flask", "flask"), ("cryptography", "cryptography"))
 
@@ -60,7 +60,7 @@ def check_web_dependencies():
 
 
 def open_database(data_dir):
-    from pyfrc2g_web.db import Database
+    from pyfrc2g_web.models import Database
 
     os.makedirs(data_dir, mode=0o700, exist_ok=True)
     return Database(os.path.join(data_dir, DB_FILE), data_dir)
@@ -72,35 +72,24 @@ def create_app(data_dir=None, start_workers=True):
     from pyfrc2g import __version__ as engine_version
     from werkzeug.middleware.proxy_fix import ProxyFix
 
-    from pyfrc2g_web import (
-        access,
-        audit,
-        charts,
-        filters,
-        glossary,
-        loginguard,
-        navigation,
-        notify,
-        oidc,
-        redisutil,
-        security,
-    )
+    from pyfrc2g_web import charts, glossary, login_throttle, navigation, oidc, redis_client, security, template_filters
     from pyfrc2g_web.admin import bp as admin_bp
     from pyfrc2g_web.api import bp as api_bp
     from pyfrc2g_web.jobs import Runner, Scheduler
     from pyfrc2g_web.routes import bp as main_bp
     from pyfrc2g_web.routes import register_error_handlers
+    from pyfrc2g_web.services import firewall_access, notify, siem_export
 
     data_dir = os.path.abspath(data_dir or os.environ.get("PYFRC2G_DATA_DIR", "pyfrc2g-data"))
     app = Flask(__name__)
     app.db = open_database(data_dir)
     app.data_dir = data_dir
-    redis_settings = redisutil.settings_from_env()  # May raise RedisConfigError.
-    redis_client = redisutil.connect(redis_settings) if redis_settings else None
-    app.redis = redis_client
-    app.throttle = security.Throttle(redis_client)  # Shared by the instances when Redis is configured.
-    app.guard = loginguard.LoginGuard(app)  # Progressive locks of the sign-in (see loginguard.py).
-    audit.install(app.db)  # Forward events to syslog / webhook (PYFRC2G_AUDIT_*).
+    redis_settings = redis_client.settings_from_env()  # May raise RedisConfigError.
+    redis = redis_client.connect(redis_settings) if redis_settings else None
+    app.redis = redis
+    app.throttle = security.Throttle(redis)  # Shared by the instances when Redis is configured.
+    app.guard = login_throttle.LoginGuard(app)  # Progressive locks of the sign-in (see login_throttle.py).
+    siem_export.install(app.db)  # Forward events to syslog / webhook (PYFRC2G_AUDIT_*).
     notify.install(app.db, start=start_workers)  # Alerts and scheduled reports by e-mail (PYFRC2G_SMTP_*).
     app.runner = app.scheduler = None
     if start_workers:
@@ -136,7 +125,7 @@ def create_app(data_dir=None, start_workers=True):
 
     oidc_settings = oidc.settings_from_env()  # Raises OidcConfigError if incomplete.
     if oidc_settings:
-        oidc.init_app(app, data_dir, oidc_settings, redis_client)  # Server-side sessions + /oidc/* routes.
+        oidc.init_app(app, data_dir, oidc_settings, redis)  # Server-side sessions + /oidc/* routes.
 
     app.before_request(security.load_user)
     app.before_request(security.require_password_change)
@@ -144,11 +133,12 @@ def create_app(data_dir=None, start_workers=True):
     app.after_request(security.security_headers)
     app.jinja_env.globals.update(csrf_token=security.csrf_token, charts=charts, version=__version__,
                                  engine_version=engine_version, can=security.can,
-                                 is_restricted=access.is_restricted, pending_changes=access.pending_changes,
+                                 is_restricted=firewall_access.is_restricted,
+                                 pending_changes=firewall_access.pending_changes,
                                  nav_model=navigation.current_model, ui_mode=navigation.current_mode, tip=glossary.tip,
-                                 inbox_unread=access.inbox_unread, known_tags=access.known_tags,
-                                 scope_options=access.scope_options)
-    filters.register(app)
+                                 inbox_unread=firewall_access.inbox_unread, known_tags=firewall_access.known_tags,
+                                 scope_options=firewall_access.scope_options)
+    template_filters.register(app)
     app.register_blueprint(main_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(api_bp)
@@ -224,11 +214,11 @@ def serve(args):
     from pyfrc2g.cli import check_dependencies
     from pyfrc2g.config import parse_duration
 
-    from pyfrc2g_web.audit import AuditConfigError
     from pyfrc2g_web.crypto import CryptoKeyError
-    from pyfrc2g_web.notify import NotifyConfigError
     from pyfrc2g_web.oidc import OidcConfigError
-    from pyfrc2g_web.redisutil import RedisConfigError
+    from pyfrc2g_web.redis_client import RedisConfigError
+    from pyfrc2g_web.services.notify import NotifyConfigError
+    from pyfrc2g_web.services.siem_export import AuditConfigError
 
     for error in (check_dependencies()[1], check_web_dependencies()):
         if error:

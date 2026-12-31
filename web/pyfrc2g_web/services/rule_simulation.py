@@ -18,7 +18,7 @@ from pyfrc2g.analysis.zonepolicy import ZonePolicyError, parse_zone_policy, poli
 from pyfrc2g.analysis.zones import trust_findings
 from pyfrc2g.model.rules import interface_names, interface_of
 
-from pyfrc2g_web import flows
+from pyfrc2g_web.services import flow_search
 
 PROPOSED = "(proposed rule)"
 IGNORED = ("UNUSED", "NO_RECENT_TRAFFIC")  # Traffic counters say nothing about a rule that does not exist yet.
@@ -74,7 +74,7 @@ def _proposed_row(group, rule, number=1):
             "DESTINATION": rule["destination"], "PROTOCOL": rule["protocol"], "PORT": rule["port"],
             "COMMENT": rule["comment"], "DISABLED": "False", "FLOATING": "False",
             "RULE ID": PROPOSED if number == 1 else f"{PROPOSED[:-1]} {number})",
-            "IP VERSION": flows._version_label(rule["source"] + " " + rule["destination"]) or "IPv4",
+            "IP VERSION": flow_search._version_label(rule["source"] + " " + rule["destination"]) or "IPv4",
             "AUTOMATIC": "False", "DIRECTION": "in"}
 
 
@@ -130,7 +130,7 @@ def _clean_rule(rule):
     if not rule["source"] or not rule["destination"] or max(len(v) for v in rule.values()) > FIELDS:
         raise SimulationError("Give a source and a destination (address, network or alias), 200 characters at most.")
     rule["protocol"] = rule["protocol"].lower() or "any"
-    if rule["protocol"] not in flows.PROTOCOLS:
+    if rule["protocol"] not in flow_search.PROTOCOLS:
         raise SimulationError("Protocol: any, tcp, udp or icmp.")
     rule["port"] = rule["port"] or "any"
     return rule
@@ -202,7 +202,7 @@ def simulate_changes(data, settings, ops, zones=None):
         except ZonePolicyError:
             zone_policy = None  # An invalid policy is reported when it is saved; the simulation goes on without it.
     needs_zones = bool(zones) or bool(zone_policy)
-    with flows.maps_installed(data):
+    with flow_search.maps_installed(data):
         before = _audit(_rows(data, needs_zones), config, zones, data, zone_policy)
         rows = _rows(data, needs_zones)
         steps = []
@@ -216,7 +216,7 @@ def simulate_changes(data, settings, ops, zones=None):
     new = sorted(_pick(after, now - was), key=lambda f: SEVERITY_ORDER.get(f["SEVERITY"], 9))
     gone = sorted(_pick(before, was - now), key=lambda f: SEVERITY_ORDER.get(f["SEVERITY"], 9))
     return {"new": new, "gone": gone, "steps": steps, "score_before": risk.score(before),
-            "score_after": risk.score(after), "warning": "" if data.get("maps") else flows.NO_MAPS}
+            "score_after": risk.score(after), "warning": "" if data.get("maps") else flow_search.NO_MAPS}
 
 
 def parse_changes(text):
@@ -271,7 +271,7 @@ def run(data, settings, interface, rule, position=None, zones=None):
     Return {"new", "gone", "order", "score_before", "score_after", "warning"}: the findings that appear and those
     that disappear (audit findings), the order the rule gets, and the risk score before and after.
     `zones` = {zone: trust level} of the firewall: traffic towards a more trusted zone is then part of the audit.
-    Raises SimulationError (or flows.FlowError when an analysis holds the engine for too long).
+    Raises SimulationError (or flow_search.FlowError when an analysis holds the engine for too long).
     """
     rule = _clean_rule(rule)
     if interface not in dict(interfaces(data)):

@@ -13,7 +13,7 @@ from pyfrc2g.analysis import risk
 from pyfrc2g.analysis.audit import sort_findings
 from pyfrc2g.analysis.zones import CHECK, is_pattern, trust_findings
 
-from pyfrc2g_web import exceptions, fwopts
+from pyfrc2g_web.services import accepted_risks, firewall_options
 
 SPECIAL = ("Firewall", "Internet")
 
@@ -22,9 +22,9 @@ def gateway_levels(db, gateway, settings=None):
     """{zone: level} that apply to a gateway row of db.gateways()."""
     settings = settings if settings is not None else db.settings()
     firewall = db.firewall(gateway["firewall_id"]) if gateway.get("firewall_id") else None
-    opts = fwopts.options(firewall) if firewall else (
-        fwopts.options({"config": gateway["options"]}) if gateway.get("options") is not None else None)
-    return fwopts.zone_levels(opts, settings)
+    opts = firewall_options.options(firewall) if firewall else (
+        firewall_options.options({"config": gateway["options"]}) if gateway.get("options") is not None else None)
+    return firewall_options.zone_levels(opts, settings)
 
 
 def known(db, gateways=None):
@@ -95,11 +95,11 @@ def refresh(db, names=None):
         levels = gateway_levels(db, gw, settings)
         interface_map = (data.get("maps") or {}).get("interface_map") or {}
         data["audit_all"] = sort_findings(kept + trust_findings(data["matrix"], levels, gw["name"], interface_map))
-        exceptions.apply(data, exceptions_list, gw["name"], force=True)
+        accepted_risks.apply(data, exceptions_list, gw["name"], force=True)
         data["risk"]["level"] = risk.level(data["risk"]["score"]) if data.get("risk", {}).get("score") is not None \
             else data["risk"].get("level")
         db.update_analysis_data(analysis["id"], data)
-        db.update_gateway_summary(gw["id"], exceptions.summary(data))
+        db.update_gateway_summary(gw["id"], accepted_risks.summary(data))
         done += 1
     return done
 
@@ -108,6 +108,6 @@ def inherited(settings, zone_rows):
     """The global levels as they apply to the zone lines of a firewall (a pattern covers the zones it matches)."""
     from pyfrc2g.analysis.zones import resolve_levels
 
-    from pyfrc2g_web import fwopts
+    from pyfrc2g_web.services import firewall_options
 
-    return resolve_levels(fwopts.zone_levels(None, settings), None, [r["name"] for r in zone_rows])
+    return resolve_levels(firewall_options.zone_levels(None, settings), None, [r["name"] for r in zone_rows])

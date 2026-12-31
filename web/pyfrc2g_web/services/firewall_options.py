@@ -31,7 +31,7 @@ DEFAULTS = {
     "nfsensei_config": "running", "raster": False, "ordered_graphs": False, "excel": True, "svg": True,
     "description": "", "site": "", "owner": "", "tags": [], "environment": "",
     "zone_levels": "",  # Trust levels of the zones of this firewall, added to (and winning over) the global ones.
-    "change_windows": "",  # Maintenance windows (see windows.py); empty = the global ones.
+    "change_windows": "",  # Maintenance windows (see maintenance_windows.py); empty = the global ones.
 }
 _ID = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 _IFACE = re.compile(r"^[A-Za-z0-9_.:-]{1,32}$")
@@ -152,9 +152,9 @@ def parse_form(form, old, errors, backup=False):
         errors.append("CISO Assistant change report evidence id: letters, digits, '-', '_', '.' or ':' only.")
     change_windows = form.get("change_windows", "").strip()[:1000]
     try:
-        from pyfrc2g_web import windows
+        from pyfrc2g_web.services import maintenance_windows
 
-        windows.parse(change_windows)
+        maintenance_windows.parse(change_windows)
     except ValueError as e:
         errors.append(f"Maintenance windows: {e}")
     zone_levels = zone_levels_text(form)

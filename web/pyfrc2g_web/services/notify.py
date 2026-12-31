@@ -49,7 +49,7 @@ from urllib.parse import urlparse
 
 from pyfrc2g.analysis.exceptions import rule_key
 
-from pyfrc2g_web.db import is_permissive
+from pyfrc2g_web.models import is_permissive
 
 LOG = logging.getLogger("pyfrc2g.notify")
 
@@ -231,10 +231,6 @@ def describe_target(channel):
 # Detection
 # ---------------------------------------------------------------------------
 
-def _keys(findings):
-    return {(f.get("CHECK", ""), rule_key(f)) for f in findings}
-
-
 def detect(previous, data, drift=10):
     """
     Compare an analysis with the previous one of the same firewall. Return an alert dict, or None
@@ -243,7 +239,7 @@ def detect(previous, data, drift=10):
     """
     if previous is None:
         return None
-    before = _keys(previous.get("audit") or [])
+    before = {(f.get("CHECK", ""), rule_key(f)) for f in previous.get("audit") or []}
     new = [f for f in data.get("audit") or [] if (f.get("CHECK", ""), rule_key(f)) not in before]
     new.sort(key=lambda f: SEVERITY_RANK.get(f.get("SEVERITY"), 9))
     score_after = (data.get("risk") or {}).get("score")
@@ -292,14 +288,10 @@ def clean(text, limit=160):
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
-def _label(code):
-    return dict(EVENTS).get(code, code)
-
-
 def alert_text(alert, detail, base_url=""):
     """Return (subject, text lines) of an alert; with detail=False only the counts are included."""
     name = clean(alert["firewall"], 80)
-    labels = ", ".join(_label(e) for e in alert["events"])
+    labels = ", ".join(dict(EVENTS).get(e, e) for e in alert["events"])
     subject = clean(f"[PyFRC2G] {name}: {labels}" if name else f"[PyFRC2G] {labels}", 150)
     lines = [f"Firewall: {name}", f"Events: {labels}"] if name else [f"Events: {labels}"]
     if alert.get("score_after") is not None:
@@ -472,8 +464,8 @@ def check_stale(db, now=None):
 
     Only API firewalls count: a configuration file is analysed when somebody uploads it.
     """
-    from pyfrc2g_web import access
-    from pyfrc2g_web.metrics import timestamp
+    from pyfrc2g_web.services import firewall_access
+    from pyfrc2g_web.services.metrics import timestamp
 
     notifier = getattr(db, "notifier", None)
     hours = int(db.settings().get("notify_stale_hours") or 0)
@@ -482,7 +474,7 @@ def check_stale(db, now=None):
     now = now or time.time()
     enabled = {f["id"] for f in db.firewalls() if f["enabled"]}
     sent = 0
-    for gw in access.labelled_gateways(db):
+    for gw in firewall_access.labelled_gateways(db):
         when = timestamp(gw.get("updated"))
         if gw["firewall_id"] not in enabled or when is None or now - when < hours * 3600:
             continue
@@ -500,16 +492,16 @@ def check_stale(db, now=None):
 
 def check_window(db, host, data, text, labels=None, moment=None):
     """Alert when the analysis found rule changes outside the maintenance windows. Return the channels reached."""
-    from pyfrc2g_web import windows
+    from pyfrc2g_web.services import maintenance_windows
 
     changes = data.get("changes") or []
     if not changes or not (text or "").strip():
         return 0
     try:
-        allowed = windows.parse(text)
-    except windows.WindowError:
+        allowed = maintenance_windows.parse(text)
+    except maintenance_windows.WindowError:
         return 0
-    if windows.contains(allowed, moment or datetime.now()):
+    if maintenance_windows.contains(allowed, moment or datetime.now()):
         return 0
     db.add_event("system", "change outside window", f"{host}: {len(changes)} rule change(s)")
     notifier = getattr(db, "notifier", None)
@@ -729,8 +721,8 @@ def _score_on(history, day):
 
 def digest_lines(db, gateways, today=None, days=7):
     """Return the lines of the summary e-mail: score changes, stale firewalls, expiring risks, rules to review."""
-    from pyfrc2g_web import exceptions, review
-    from pyfrc2g_web.metrics import timestamp
+    from pyfrc2g_web.services import accepted_risks, rule_ownership
+    from pyfrc2g_web.services.metrics import timestamp
 
     today = today or date.today()
     since = (today - timedelta(days=days)).isoformat()
@@ -751,9 +743,9 @@ def digest_lines(db, gateways, today=None, days=7):
             lines += [f"  {clean(gw['name'], 60)}: {gw['score']} ({delta:+d}), {gw.get('critical') or 0} critical"
                       for delta, gw in items]
             lines.append("")
-    from pyfrc2g_web import targets
+    from pyfrc2g_web.services import score_targets
 
-    over = targets.breaches(gateways, db.settings().get("score_targets"))
+    over = score_targets.breaches(gateways, db.settings().get("score_targets"))
     if over:
         lines.append("Over the score target:")
         lines += [f"  {clean(r['name'], 60)}: {r['score']} for a target of {r['target']} ({clean(r['why'], 40)})"
@@ -768,13 +760,13 @@ def digest_lines(db, gateways, today=None, days=7):
             lines.append(f"Not analysed for more than {hours} h:")
             lines += [f"  {clean(gw['name'], 60)} (last analysis {gw['updated']})" for gw in stale[:10]]
             lines.append("")
-    soon = exceptions.expiring(db.exceptions(), 14, today)
+    soon = accepted_risks.expiring(db.exceptions(), 14, today)
     if soon:
         lines.append("Accepted risks expiring within 14 days:")
         lines += [f"  {clean(e['check_name'], 40)} on {clean(e.get('gateway') or 'all firewalls', 40)}: "
                   f"{e['expires']} ({left} day(s))" for e, left in soon[:10]]
         lines.append("")
-    from pyfrc2g_web import remediation
+    from pyfrc2g_web.services import remediation
 
     names = {gw["name"] for gw in gateways}
     tracked = [i for i in db.remediations() if i["gateway"] in names]
@@ -785,7 +777,7 @@ def digest_lines(db, gateways, today=None, days=7):
         lines += [f"  {clean(i['gateway'], 40)}: {clean(i['check_name'], 40)} (due {i['due']}, "
                   f"{clean(i['assignee'] or 'nobody', 40)})" for i in late[:10]]
         lines.append("")
-    from pyfrc2g_web import sla
+    from pyfrc2g_web.services import sla
 
     limits = sla.lines(tracked, db.settings(), today)
     if limits:
@@ -796,9 +788,9 @@ def digest_lines(db, gateways, today=None, days=7):
         lines += [f"  {clean(i['gateway'], 40)}: {clean(i['check_name'], 40)}" for i in fixed[:10]]
         lines.append("")
     try:
-        from pyfrc2g_web import cleanup, exports
+        from pyfrc2g_web.services import cleanup, dashboard_export
 
-        tidy = cleanup.fleet(exports.collect(db, gateways))["totals"]
+        tidy = cleanup.fleet(dashboard_export.collect(db, gateways))["totals"]
         if tidy["total"]:
             lines.append(f"Cleanup candidates: {tidy['dead']} dead rule(s), {tidy['duplicates']} duplicate or "
                          f"shadowed, {tidy['disabled']} disabled, {tidy['objects']} object(s) to tidy")
@@ -811,7 +803,7 @@ def digest_lines(db, gateways, today=None, days=7):
         for gw in gateways:
             analyses = db.analyses(gw["id"])
             if analyses:
-                stats = review.counts(review.rows(db.analysis(analyses[0]["id"])["data"],
+                stats = rule_ownership.counts(rule_ownership.rows(db.analysis(analyses[0]["id"])["data"],
                                                   db.rule_notes(gw["name"]), months, today))
                 if stats["never"] + stats["overdue"]:
                     due.append((gw["name"], stats["overdue"], stats["never"]))
@@ -827,9 +819,9 @@ def digest_lines(db, gateways, today=None, days=7):
 
 def report_job(db, schedule, cfg, today=None):
     """Build the job (subject, lines, attachment) of a scheduled report: the dashboard export filtered by site / tag."""
-    from pyfrc2g_web import access, exports
+    from pyfrc2g_web.services import dashboard_export, firewall_access
 
-    gateways = access.labelled_gateways(db)
+    gateways = firewall_access.labelled_gateways(db)
     if schedule["site"]:
         gateways = [gw for gw in gateways if gw["site"] == schedule["site"]]
     if schedule["tag"]:
@@ -842,21 +834,21 @@ def report_job(db, schedule, cfg, today=None):
         if cfg["base_url"]:
             lines.append(cfg["base_url"])
         return {"subject": clean(f"[PyFRC2G] Summary {schedule['name']} - {today:%Y-%m-%d}", 150), "lines": lines}
-    from pyfrc2g_web import branding as brand
+    from pyfrc2g_web.services import branding as brand
 
     logo = brand.get(db.settings())
     if schedule["format"] == "executive":  # The executive report as a PDF.
-        from pyfrc2g_web import executive
+        from pyfrc2g_web.services import executive_report
 
-        content = executive.to_pdf(executive.build(db, gateways), scope, logo)
+        content = executive_report.to_pdf(executive_report.build(db, gateways), scope, logo)
         return {"subject": clean(f"[PyFRC2G] Executive report {schedule['name']} - {today:%Y-%m-%d}", 150),
                 "lines": [f"Scheduled executive report: {clean(schedule['name'], 80)}", f"Scope: {clean(scope, 80)}",
                           f"Firewalls: {len(gateways)}"] + ([cfg["base_url"]] if cfg["base_url"] else []),
                 "attachments": [(f"pyfrc2g-executive-{today:%Y%m%d}.pdf", "application/pdf", content)]}
     if schedule["format"] == "compliance":  # One PDF per framework that is switched on.
-        from pyfrc2g_web import compliance
+        from pyfrc2g_web.services import compliance
 
-        items = exports.collect(db, gateways)
+        items = dashboard_export.collect(db, gateways)
         results = [r for r in compliance.evaluate_all(items, compliance.catalogue(db.settings()), db.attestations(),
                                                       evidence=True) if r["analysed"]][:12]
         history = db.compliance_history(schedule["site"] or "")
@@ -870,9 +862,9 @@ def report_job(db, schedule, cfg, today=None):
                           f"Frameworks: {len(files)}"] + ([cfg["base_url"]] if cfg["base_url"] else []),
                 "attachments": files}
     fmt, _, audience = schedule["format"].partition("-")  # "xlsx", or "xlsx-management", "pdf-auditor"...
-    items = exports.collect(db, gateways)
-    content, mime = exports.build(fmt, items, scope, logo, audience or "technical",
-                                  exports.extras(db, items, audience or "technical"))
+    items = dashboard_export.collect(db, gateways)
+    content, mime = dashboard_export.build(fmt, items, scope, logo, audience or "technical",
+                                  dashboard_export.extras(db, items, audience or "technical"))
     name = f"pyfrc2g-{audience or 'report'}-{today:%Y%m%d}.{fmt}"
     lines = [f"Scheduled report: {clean(schedule['name'], 80)}", f"Scope: {clean(scope, 80)}",
              f"Firewalls: {len(gateways)}"]

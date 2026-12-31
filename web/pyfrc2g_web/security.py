@@ -278,6 +278,10 @@ def require_password_change():
     if not user.get("totp_enabled") and not is_sso_user(user) and mfa.required_for(user):
         flash("This server requires two-factor authentication: set it up before going further.", "error")
         return redirect(url_for("main.account"))
+    if not is_sso_user(user) and mfa.needs_switch(user):
+        flash("Your two-factor codes use SHA-1, which is being retired: switch to SHA-256 before going further.",
+              "error")
+        return redirect(url_for("main.account"))
     return None
 
 

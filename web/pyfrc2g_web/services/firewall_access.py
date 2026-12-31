@@ -14,7 +14,7 @@ import re
 
 from flask import abort, current_app, g
 
-from pyfrc2g_web import fwopts
+from pyfrc2g_web.services import firewall_options
 
 KEYS = ("sites", "tags", "firewalls")
 _ALIASES = {"site": "sites", "sites": "sites", "tag": "tags", "tags": "tags",
@@ -145,11 +145,11 @@ def is_restricted(user=None):
 
 def labelled_gateways(db):
     """Every gateway with its site, tags, description and owner (from its firewall or file settings)."""
-    labels = {f["id"]: fwopts.options(f) for f in db.firewalls()}
+    labels = {f["id"]: firewall_options.options(f) for f in db.firewalls()}
     gateways = db.gateways()
     for gw in gateways:
         opts = labels.get(gw["firewall_id"]) or (
-            fwopts.options({"config": gw["options"]}) if gw.get("options") is not None else {})
+            firewall_options.options({"config": gw["options"]}) if gw.get("options") is not None else {})
         gw.update(site=opts.get("site", ""), tags=opts.get("tags", []), description=opts.get("description", ""),
                   owner=opts.get("owner", ""), environment=opts.get("environment", ""))
     return gateways
@@ -222,7 +222,7 @@ def inbox_unread():
     if g.get("user") is None:
         return None
     if "inbox_unread" not in g:
-        from pyfrc2g_web import inbox, notices
+        from pyfrc2g_web.services import inbox, notices
 
         count = notices.unread(current_app.db, g.user)
         g.inbox_unread = count if is_restricted() else count + inbox.unread(current_app.db, g.user["id"])

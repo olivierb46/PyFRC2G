@@ -30,13 +30,13 @@ def evidence_for(settings, gateway):
 
 
 def options_of(db, gateway):
-    """Return the fwopts options of a gateway's source: its API firewall, its file settings, or defaults."""
-    from pyfrc2g_web import fwopts
+    """Return the firewall_options options of a gateway's source: its API firewall, its file settings, or defaults."""
+    from pyfrc2g_web.services import firewall_options
 
     firewall = db.firewall(gateway["firewall_id"]) if gateway and gateway.get("firewall_id") else None
     if firewall:
-        return fwopts.options(firewall)
-    return fwopts.options({"config": (gateway or {}).get("options") or {}})
+        return firewall_options.options(firewall)
+    return firewall_options.options({"config": (gateway or {}).get("options") or {}})
 
 
 def folder_for(settings, gateway, site=""):

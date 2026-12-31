@@ -26,7 +26,7 @@ Configuration file     ─┴▶ 2. Changes since previous analysis    ───
 There are two ways to use it:
 
 - **The web application** (`web/`): dashboard, history, comparison, exceptions, exports,
-  upload to CISO Assistant. Everything is stored **encrypted** in a SQLite database.
+  upload to CISO Assistant. Everything is stored **encrypted** in a SQLite database (SQLAlchemy models, `web/pyfrc2g_web/models.py`).
 - **The command line engine** (`engine/`, command `pyfrc2g`): same analyses and same reports,
   written to a folder, without any interface.
 
@@ -577,7 +577,10 @@ are encrypted in the database; each delivery (or failure) is in the event log.
 
 **Two-factor authentication**: a local account can require a code from an authenticator app after the password
 (TOTP, RFC 6238), with single-use recovery codes; an administrator can make it mandatory (`PYFRC2G_MFA_REQUIRED`) or
-reset it for a user who lost their device. SSO accounts use the second factor of their identity provider.
+reset it for a user who lost their device. Codes are HMAC-SHA-256 (SHA-1 leaves the NIST timelines in 2031) and SHA-1 is no longer
+offered: an account enrolled before can sign in only to reach *My account*, where it must switch to SHA-256 (new QR
+code, recovery codes kept); an app that only computes SHA-1 codes has to be replaced, and an administrator can reset
+the factor. SSO accounts use the second factor of their identity provider.
 
 A password chosen by someone else (first administrator from the environment, new user, reset) has to be changed at the
 first sign-in. Scripts use **API tokens** (My account): they act as their owner, with the same role and firewalls,

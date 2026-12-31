@@ -74,11 +74,11 @@ details.advanced[open] > summary { margin-bottom: 4px; }
 .skip-link:focus { left: 0; }
 :where(a, button, input, select, textarea, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .main:focus { outline: none; }
-.attention { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.attention li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 10px; background: var(--panel); }
-.attention li.high { border-left-color: var(--bad); } .attention li.medium { border-left-color: #d97706; } .attention li.info { border-left-color: var(--accent); }
-.attention .count { font-size: 20px; font-weight: 700; min-width: 2.2ch; text-align: right; }
-.attention .what { flex: 1; min-width: 0; }
+.action-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.action-list li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 10px; background: var(--panel); }
+.action-list li.high { border-left-color: var(--bad); } .action-list li.medium { border-left-color: #d97706; } .action-list li.info { border-left-color: var(--accent); }
+.action-list .count { font-size: 20px; font-weight: 700; min-width: 2.2ch; text-align: right; }
+.action-list .what { flex: 1; min-width: 0; }
 .drawer-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 50; }
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100vw); background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 30px rgba(0,0,0,.25); z-index: 60; overflow-y: auto; padding: 20px 22px 40px; }
 .drawer-close { position: sticky; top: 0; float: right; }
@@ -437,7 +437,7 @@ details.popover[open] > summary { background: var(--panel-2); }
 :root[data-density="compact"] .btn.small { padding: 2px 8px; }
 :root[data-density="compact"] .section { margin-top: 12px; }
 :root[data-density="compact"] h1 { font-size: 19px; }
-:root[data-density="compact"] .attention li { padding: 6px 10px; }
+:root[data-density="compact"] .action-list li { padding: 6px 10px; }
 :root[data-density="compact"] .sidebar { padding: 10px 8px; }
 
 /* ---- "More" tabs of the simple view ---- */
@@ -463,7 +463,7 @@ dialog.palette input { width: 100%; box-sizing: border-box; border: 0; border-bo
 .palette-list li a { color: var(--fg); flex: 1; } .palette-list li a:hover { text-decoration: none; }
 .palette-foot { padding: 8px 14px; border-top: 1px solid var(--line); }
 
-/* ---- Needs attention: the first items as tiles ---- */
+/* ---- To do: the first items as tiles ---- */
 .todo-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-bottom: 10px; }
 .todo-tile { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-left: 4px solid var(--line);
   border-radius: 10px; background: var(--panel); color: var(--fg); }
@@ -556,7 +556,7 @@ tr.kbd-focus { outline: 2px solid var(--accent); outline-offset: -2px; backgroun
 dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; } dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .sla-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: baseline; }
-.zonemap td[tabindex]:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.zone-map td[tabindex]:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
 .btn.preview { padding: 2px 8px; font-size: 12px; }
 
 /* ---- Accessibility: less motion, more contrast on request ---- */

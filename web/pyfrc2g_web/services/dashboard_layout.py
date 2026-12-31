@@ -8,20 +8,21 @@ import json
 
 WIDGETS = (
     ("steps", "Getting started", "The set-up list (administrators only, until done or hidden)."),
-    ("attention", "To do", "What waits for a decision, is late or is assigned to you."),
+    ("action_items", "To do", "What waits for a decision, is late or is assigned to you."),
     ("targets", "Score targets", "The firewalls over the target score of their site or environment."),
     ("kpis", "Key figures", "Firewalls, rules, critical findings, average score."),
     ("environments", "By environment", "Figures per environment (production, test...)."),
     ("firewalls", "Firewalls", "One card per firewall with its score and trend."),
     ("charts", "Charts", "Score and critical findings by firewall."),
     ("runs", "Recent analyses", "The latest runs."),
-    ("zonemap", "Zone map", "How the zones of all the firewalls talk to each other (slower: reads every analysis)."),
+    ("zone_map", "Zone map", "How the zones of all the firewalls talk to each other (slower: reads every analysis)."),
 )
 KEYS = tuple(k for k, _, _ in WIDGETS)
+RENAMED = {"attention": "action_items", "zonemap": "zone_map"}  # Keys saved by earlier versions.
 DEFAULTS = {
-    "admin": tuple(k for k in KEYS if k != "zonemap"),
-    "operator": ("attention", "targets", "kpis", "firewalls", "runs"),
-    "auditor": ("attention", "targets", "kpis", "environments", "firewalls", "charts"),
+    "admin": tuple(k for k in KEYS if k != "zone_map"),
+    "operator": ("action_items", "targets", "kpis", "firewalls", "runs"),
+    "auditor": ("action_items", "targets", "kpis", "environments", "firewalls", "charts"),
     "viewer": ("kpis", "targets", "environments", "charts", "firewalls"),
 }
 
@@ -41,7 +42,8 @@ def layout(db, user):
     except ValueError:
         saved = None
     if isinstance(saved, list):
-        keys = [k for k in saved if k in KEYS]
+        keys = [RENAMED.get(k, k) for k in saved]
+        keys = [k for k in keys if k in KEYS]
         if keys:
             return keys
     return default(user["role"])

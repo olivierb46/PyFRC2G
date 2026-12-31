@@ -98,10 +98,6 @@ def _rgb(colour):
     return tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
 
 
-def _hex(rgb):
-    return "#" + "".join(f"{max(0, min(255, round(v))):02x}" for v in rgb)
-
-
 def _luminance(colour):
     parts = [v / 255 for v in _rgb(colour)]
     parts = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in parts]
@@ -114,14 +110,11 @@ def contrast(a, b):
     return (high + 0.05) / (low + 0.05)
 
 
-def _mix(colour, target, share):
-    return _hex(tuple(c + (t - c) * share for c, t in zip(_rgb(colour), _rgb(target))))
-
-
 def _readable(colour, background, toward):
     """Move colour towards `toward` until it reads on `background` (4.5:1, WCAG AA for text)."""
     for step in range(21):
-        candidate = _mix(colour, toward, step * 0.05)
+        mixed = (c + (t - c) * step * 0.05 for c, t in zip(_rgb(colour), _rgb(toward)))
+        candidate = "#" + "".join(f"{max(0, min(255, round(v))):02x}" for v in mixed)
         if contrast(candidate, background) >= 4.5:
             return candidate
     return toward

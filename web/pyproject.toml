@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyfrc2g-web"
-version = "1.9.0"  # keep in sync with pyfrc2g_web/__init__.py
+version = "1.10.0"  # keep in sync with pyfrc2g_web/__init__.py
 description = "Web application for PyFRC2G: firewall rules dashboard, audit, graphs and reports, encrypted storage"
 readme = "README.md"
 license = { text = "MIT" }
@@ -22,8 +22,9 @@ requires-python = ">=3.9"
 # The web application is run with Docker (see README.md); this file describes the package the image mounts.
 # The PyFRC2G engine is in ../engine (not on PyPI).
 dependencies = [
-    "pyfrc2g>=2.6.0",
+    "pyfrc2g>=2.7.0",
     "flask>=2.2",
+    "sqlalchemy>=2.0",
     "cryptography>=41",
     "waitress>=2.1",
     "markdown>=3.4",
@@ -31,7 +32,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-oidc = ["flask-oidc>=2.2", "Flask-Session>=0.8", "redis>=5"]
+oidc = ["flask-oidc>=2.2", "authlib<1.10", "Flask-Session>=0.8", "redis>=5"]
 dev = ["ruff>=0.1.0", "pytest>=7", "fakeredis>=2"]
 
 [project.scripts]

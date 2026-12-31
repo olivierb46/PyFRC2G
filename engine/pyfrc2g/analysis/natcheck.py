@@ -42,16 +42,12 @@ def _decision(rules, probe):
     return None, None
 
 
-def _forwards(nat_rows):
-    return [n for n in nat_rows or [] if n.get("TYPE") == "PORT FORWARD" and n.get("DISABLED") != "True"]
-
-
 def nat_findings(nat_rows, rows, gateway, gateway_type):
     """NAT_NO_RULE / NAT_BLOCKED / FILTER_NO_NAT findings (AUDIT_FIELDNAMES dicts)."""
     from pyfrc2g.analysis.audit import make_finding
     from pyfrc2g.analysis.matrix import rules_for_interface
 
-    forwards = _forwards(nat_rows)
+    forwards = [n for n in nat_rows or [] if n.get("TYPE") == "PORT FORWARD" and n.get("DISABLED") != "True"]
     if gateway_type not in PF_STATE or not rows:
         return []
     compiled = [r for r in netmodel.compile_rules(rows) if r.enabled]

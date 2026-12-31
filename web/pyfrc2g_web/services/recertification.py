@@ -10,7 +10,7 @@ from datetime import date, datetime
 
 from pyfrc2g.analysis.exceptions import rule_key
 
-from pyfrc2g_web import review, teams
+from pyfrc2g_web.services import rule_ownership, teams
 
 DEFAULT_MONTHS = 12
 STATUSES = (("pending", "To do"), ("keep", "Kept"), ("remove", "Removal requested"), ("removed", "Rule gone"))
@@ -31,7 +31,7 @@ def _text(rule):
 def candidates(data, notes, firewall_owner, months_):
     """The rules to recertify: [{"key", "rule", "owner", "text"}] and the number of rules left out for lack of owner."""
     found, nobody = [], 0
-    for row in review.rows(data, notes, months_):
+    for row in rule_ownership.rows(data, notes, months_):
         if row["status"] not in ("never", "overdue") or row["temp"] == "expired":
             continue
         owner = (row["note"].get("owner") or firewall_owner or "").strip()
@@ -47,7 +47,7 @@ def request_campaign(db, items, username, notices, url):
     Ask the owners to recertify the rules of the firewalls in `items` ([{"gateway", "data"}], see exports.collect).
     Return {"created", "firewalls", "owners": {owner: count}, "nobody", "unknown": [owners that are not users]}.
     """
-    from pyfrc2g_web import access
+    from pyfrc2g_web.services import firewall_access
 
     users = {u["username"].lower(): u for u in db.users() if not u.get("disabled")}
     period, summary = months(db.settings()), {"created": 0, "owners": {}, "nobody": 0, "firewalls": 0}
@@ -69,7 +69,7 @@ def request_campaign(db, items, username, notices, url):
         for name in teams.members(db, owner):
             user = users.get(name.lower())
             if user:
-                visible = access.visible_names(db, user)
+                visible = firewall_access.visible_names(db, user)
                 mine = db.recertifications(visible, "pending", owner)
                 notices.notify(db, user["username"], "recertify",
                                f"{count} rule(s) to recertify: say whether you still need them "
@@ -103,7 +103,7 @@ def _age(item, today):
 def auto_remind(db, notices, url, today=None):
     """Every day: remind the owners whose request has waited `recert_remind_days` days (again after as many),
     and, after `recert_escalate_days` days, tell the people who run the firewall once. Return (reminded, escalated)."""
-    from pyfrc2g_web import access
+    from pyfrc2g_web.services import firewall_access
 
     today = today or date.today()
     settings = db.settings()
@@ -130,7 +130,7 @@ def auto_remind(db, notices, url, today=None):
     for gateway, found in per_firewall.items():
         owners = sorted({i["owner"] for i in found})
         for user in operators:
-            if gateway in access.visible_names(db, user):
+            if gateway in firewall_access.visible_names(db, user):
                 notices.notify(db, user["username"], "recertify",
                                f"{len(found)} rule(s) of {gateway} still wait for their owner "
                                f"({', '.join(owners[:4])}) after {escalate} days", url, "system", gateway)

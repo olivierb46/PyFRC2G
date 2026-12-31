@@ -28,7 +28,7 @@ IdP groups to sites / tags / firewalls and are recomputed at each sign-in.
     PYFRC2G_OIDC_REDIRECT_URI     force the callback URL (default: <this server>/oidc/authorize)
 
 Session store: files in <data dir>/sessions by default, or Redis when PYFRC2G_REDIS_URL is set
-(needed with several instances; see redisutil.py).
+(needed with several instances; see redis_client.py).
 
 Users coming from the identity provider are stored in the users table with the unusable
 password hash OIDC_MARKER; their role is re-evaluated at each sign-in. An identity provider
@@ -202,14 +202,14 @@ def _on_authorize(sender, token=None, return_to=None, **kwargs):
         db.delete_user_api_tokens(user["id"])  # Tokens were made with the previous role.
         db.add_event(username, "role changed", f"{role} (SSO)")
         user = db.user(username=username)
-    from pyfrc2g_web import access
+    from pyfrc2g_web.services import firewall_access
 
-    scope = None if role == "admin" else access.scope_for_groups(db.settings().get("group_scopes"),
+    scope = None if role == "admin" else firewall_access.scope_for_groups(db.settings().get("group_scopes"),
                                                                    _groups(claims, settings["groups_claim"]))
-    if scope != access.parse_scope(user.get("scope")):
+    if scope != firewall_access.parse_scope(user.get("scope")):
         db.update_user(user["id"], scope=scope)
         db.delete_user_api_tokens(user["id"])
-        db.add_event(username, "scope changed", access.describe(scope) + " (SSO)")
+        db.add_event(username, "scope changed", firewall_access.describe(scope) + " (SSO)")
         user = db.user(username=username)
     security.login_user(user)
     db.touch_login(user["id"])

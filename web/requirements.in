@@ -21,6 +21,7 @@ defusedxml>=0.7
 
 # Web application
 flask>=2.2
+sqlalchemy>=2.0
 cryptography>=41
 waitress>=2.1
 markdown>=3.4
@@ -28,5 +29,6 @@ segno>=1.5   # QR code of the two-factor setup (optional: without it the secret 
 
 # Optional: OpenID Connect sign-in (PYFRC2G_OIDC_* variables)
 flask-oidc>=2.2
+authlib<1.10  # flask-oidc relies on authlib; 1.10 changes how it behaves
 Flask-Session>=0.8
 redis>=5

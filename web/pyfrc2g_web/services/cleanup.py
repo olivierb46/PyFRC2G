@@ -15,7 +15,7 @@ import io
 
 from pyfrc2g.analysis import risk
 
-from pyfrc2g_web import csvsafe
+from pyfrc2g_web import csv_sanitizer
 
 # check -> (label, advice)
 CATEGORIES = {
@@ -88,10 +88,6 @@ DUPLICATE_FIELDS = ("ACTION", "GATEWAY", "SOURCE", "DESTINATION", "PROTOCOL", "P
                     "IP VERSION")
 
 
-def _norm(value):
-    return " ".join(str(value or "").lower().split())
-
-
 def duplicates(data):
     """
     Rules written twice: same interface, action, source, destination, protocol and ports, whatever their place
@@ -102,7 +98,7 @@ def duplicates(data):
     for rule in data.get("rules") or []:
         if str(rule.get("DISABLED") or "") in ("True", "1") or str(rule.get("AUTOMATIC") or "") in ("True", "1"):
             continue
-        key = tuple(_norm(rule.get(f)) for f in DUPLICATE_FIELDS)
+        key = tuple(" ".join(str(rule.get(f) or "").lower().split()) for f in DUPLICATE_FIELDS)
         groups.setdefault(key, []).append(rule)
     found = []
     for members in groups.values():
@@ -133,7 +129,7 @@ def plan(data, notes=None):
     Return {'items': [...], 'groups': [{check, label, advice, count, gain}], 'score', 'score_after', 'gain',
     'temporary': [expired temporary rules], 'tighten': tighten()}. `notes` = rule notes (end date of temporary rules).
     """
-    from pyfrc2g_web import review
+    from pyfrc2g_web.services import rule_ownership
 
     findings = data.get("audit") or []
     score = risk.score(findings)
@@ -148,7 +144,7 @@ def plan(data, notes=None):
     expired = [{"key": key, "end": end, "GATEWAY": rule.get("GATEWAY"), "RULE ORDER": rule.get("RULE ORDER"),
                 "RULE": f"{rule.get('SOURCE', '')} -> {rule.get('DESTINATION', '')} {rule.get('PROTOCOL', '')} "
                         f"{rule.get('PORT', '')} {rule.get('COMMENT', '')}".strip()}
-               for key, end, rule in review.expired_temporary(data, notes or {})]
+               for key, end, rule in rule_ownership.expired_temporary(data, notes or {})]
     return {"items": items, "groups": groups, "score": score, "score_after": after, "gain": score - after,
             "temporary": expired, "tighten": tighten(data), "objects": objects(data),
             "duplicates": duplicates(data)}
@@ -161,16 +157,16 @@ def to_csv(result):
     for item in result["items"]:
         label, advice = CATEGORIES[item["CHECK"]]
         row = {"CATEGORY": label, "ADVICE": advice, **item}
-        writer.writerow({k: csvsafe.cell(v) for k, v in row.items()})
+        writer.writerow({k: csv_sanitizer.cell(v) for k, v in row.items()})
     for item in result.get("temporary") or []:
         row = {"CATEGORY": "Temporary rule expired", "CHECK": "TEMPORARY_EXPIRED", "SEVERITY": "MEDIUM",
                "ADVICE": "The end date has passed: remove the rule.", "DETAIL": f"ended {item['end']}", **item}
-        writer.writerow({k: csvsafe.cell(v) for k, v in row.items()})
+        writer.writerow({k: csv_sanitizer.cell(v) for k, v in row.items()})
     for item in result.get("duplicates") or []:
         row = {"CATEGORY": "Duplicate rule", "CHECK": "DUPLICATE_RULE", "SEVERITY": "LOW",
                "ADVICE": "The same rule exists several times: keep one.", "RULE ORDER": item["ORDERS"],
                "DETAIL": f"{item['COUNT']} identical rules", **{k: item[k] for k in ("GATEWAY", "RULE")}}
-        writer.writerow({k: csvsafe.cell(v) for k, v in row.items()})
+        writer.writerow({k: csv_sanitizer.cell(v) for k, v in row.items()})
     tidy = result.get("objects") or {}
     for kind, label, advice in (("unused", "Unused object", "No rule uses it: remove it if it is no longer needed."),
                                 ("empty", "Empty object", "It holds nothing: remove it or fill it."),
@@ -179,11 +175,11 @@ def to_csv(result):
             row = {"CATEGORY": label, "CHECK": f"OBJECT_{kind.upper()}", "SEVERITY": "INFO", "ADVICE": advice,
                    "RULE": item["NAME"], "DETAIL": f"{item['TYPE']}: {item['CONTENT']}"
                    + (f" (same as {item['DUPLICATE OF']})" if item.get("DUPLICATE OF") else "")}
-            writer.writerow({k: csvsafe.cell(v) for k, v in row.items()})
+            writer.writerow({k: csv_sanitizer.cell(v) for k, v in row.items()})
     for item in (result.get("tighten") or {}).get("items") or []:
         row = {"CATEGORY": "Broad rule to tighten", "CHECK": "TIGHTEN", "SEVERITY": "INFO",
                "DETAIL": f"{item['PACKETS']} packets, {item['BYTES']} bytes, {item['STATES']} states", **item}
-        writer.writerow({k: csvsafe.cell(v) for k, v in row.items()})
+        writer.writerow({k: csv_sanitizer.cell(v) for k, v in row.items()})
     return out.getvalue()
 
 
@@ -245,6 +241,6 @@ def fleet_csv(result):
     writer = csv.writer(out)
     writer.writerow(FLEET_FIELDS)
     for e in result["dead"] + result["duplicates"]:
-        writer.writerow([csvsafe.cell(e[k]) for k in ("FIREWALL", "CATEGORY", "CHECK", "INTERFACE", "RULE ORDER",
+        writer.writerow([csv_sanitizer.cell(e[k]) for k in ("FIREWALL", "CATEGORY", "CHECK", "INTERFACE", "RULE ORDER",
                                                       "RULE", "DETAIL")])
     return out.getvalue()

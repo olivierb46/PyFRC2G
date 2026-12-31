@@ -162,7 +162,7 @@ def to_csv(result):
     import csv
     import io
 
-    from pyfrc2g_web import csvsafe
+    from pyfrc2g_web import csv_sanitizer
 
     out = io.StringIO()
     writer = csv.writer(out)
@@ -170,7 +170,7 @@ def to_csv(result):
                      "FIREWALLS"])
     for framework, info in result.items():
         for control in info["controls"]:
-            writer.writerow([csvsafe.cell(x) for x in (
+            writer.writerow([csv_sanitizer.cell(x) for x in (
                 framework, control["id"], control["title"], " ".join(control["checks"]), control["total"],
                 len(control["failing"]), " ".join(control["failing"]))])
     return out.getvalue()

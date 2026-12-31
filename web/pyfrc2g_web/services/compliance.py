@@ -28,10 +28,10 @@ import logging
 import os
 from datetime import date
 
-from pyfrc2g_web import frameworks as legacy
-from pyfrc2g_web.frameworks import _CHECK, _NAME, FRAMEWORKS, FrameworkError, _hit
+from pyfrc2g_web.services import frameworks as legacy
+from pyfrc2g_web.services.frameworks import _CHECK, _NAME, FRAMEWORKS, FrameworkError, _hit
 
-PACK_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "frameworks")
+PACK_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frameworks")
 MAX_FILE_BYTES = 100_000
 MAX_CUSTOM = 30
 SCOPE_KEYS = ("sites", "tags", "environments", "firewalls")
@@ -346,7 +346,7 @@ def evaluate_all(items, cat, attestations=None, today=None, evidence=False):
 def to_csv(results):
     import csv
 
-    from pyfrc2g_web import csvsafe
+    from pyfrc2g_web import csv_sanitizer
 
     out = io.StringIO()
     writer = csv.writer(out)
@@ -355,7 +355,7 @@ def to_csv(results):
     for framework in results:
         for c in framework["controls"]:
             a = c["attestation"] or {}
-            writer.writerow([csvsafe.cell(x) for x in (
+            writer.writerow([csv_sanitizer.cell(x) for x in (
                 framework["name"], c["id"], c["title"], "manual" if c["manual"] else "automatic",
                 " ".join(c["checks"]), c["status"], c["total"], len(c["failing"]), " ".join(c["failing"]),
                 a.get("username", ""), a.get("attested", ""), a.get("valid_until") or "", a.get("comment", ""))])
@@ -368,12 +368,12 @@ def to_csv(results):
 
 def snapshot(db, day=None):
     """Record the score of every enabled framework for every firewall and for each site. Return the line count."""
-    from pyfrc2g_web import access, exports
+    from pyfrc2g_web.services import dashboard_export, firewall_access
 
     day = day or date.today().isoformat()
     settings = db.settings()
-    gateways = access.labelled_gateways(db)
-    items = exports.collect(db, gateways)
+    gateways = firewall_access.labelled_gateways(db)
+    items = dashboard_export.collect(db, gateways)
     cat, attestations = catalogue(settings), db.attestations()
     lines = []
     for site in ["", *sorted({g["site"] for g in gateways if g["site"]})]:
@@ -427,7 +427,7 @@ def to_pdf(result, history, scope_label, branding=None):
         return t
 
     cov = result["coverage"]
-    from pyfrc2g_web import branding as brand
+    from pyfrc2g_web.services import branding as brand
 
     story = brand.flowables(branding, styles, mm)
     story += [Paragraph(escape(f"Compliance report: {result['name']}"), styles["Title"]),

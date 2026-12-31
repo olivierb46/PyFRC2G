@@ -5,7 +5,7 @@ the last event is kept in every signed export, so the removal of the latest even
 before the chain was introduced have no hash: the chain starts at the first one that has.
 """
 
-from pyfrc2g_web.db import event_hash
+from pyfrc2g_web.models import event_hash
 
 
 def verify(db, start_after=0, limit=None):

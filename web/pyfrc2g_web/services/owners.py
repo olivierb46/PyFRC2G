@@ -8,7 +8,8 @@ import csv
 import io
 from datetime import date
 
-from pyfrc2g_web import csvsafe, remediation, review
+from pyfrc2g_web import csv_sanitizer
+from pyfrc2g_web.services import remediation, rule_ownership
 
 NO_OWNER = "(no owner)"
 FIELDS = ["OWNER", "FIREWALLS", "RULES OWNED", "RULES TO REVIEW", "FINDINGS TO FIX", "OVERDUE", "FIXED",
@@ -40,7 +41,7 @@ def collect(db, gateways, today=None, expiring_days=14):
         if not analyses:
             continue
         data = db.analysis(analyses[0]["id"])["data"]
-        for item in review.rows(data, db.rule_notes(gw["name"]), months, today):
+        for item in rule_ownership.rows(data, db.rule_notes(gw["name"]), months, today):
             owner = of(item["note"].get("owner"))
             owner["rules"] += 1
             owner["firewalls"].add(gw["name"])
@@ -54,11 +55,11 @@ def collect(db, gateways, today=None, expiring_days=14):
             owner["overdue"] += remediation.is_overdue(item, today)
         elif item["status"] == "fixed":
             owner["fixed"] += 1
-    from pyfrc2g_web import exceptions
+    from pyfrc2g_web.services import accepted_risks
 
     risks = [e for e in db.exceptions() if e.get("status", "approved") == "approved"
              and (not e.get("gateway") or e["gateway"] in visible)]
-    soon = {e["id"] for e, _ in exceptions.expiring(risks, expiring_days, today)}
+    soon = {e["id"] for e, _ in accepted_risks.expiring(risks, expiring_days, today)}
     for risk in risks:
         owner = of(risk.get("owner"))
         owner["risks"] += 1
@@ -78,6 +79,7 @@ def to_csv(rows):
     writer = csv.writer(out)
     writer.writerow(FIELDS)
     for r in rows:
-        writer.writerow([csvsafe.cell(x) for x in (r["owner"], " ".join(r["firewalls"]), r["rules"], r["to_review"],
-                                                   r["todo"], r["overdue"], r["fixed"], r["risks"], r["expiring"])])
+        cells = (r["owner"], " ".join(r["firewalls"]), r["rules"], r["to_review"], r["todo"], r["overdue"], r["fixed"],
+                 r["risks"], r["expiring"])
+        writer.writerow([csv_sanitizer.cell(x) for x in cells])
     return out.getvalue()

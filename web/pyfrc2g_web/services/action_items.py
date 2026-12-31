@@ -16,7 +16,7 @@ def _item(level, count, label, endpoint, **args):
 def collect(db, gateways, runs, *, unrestricted, can_audit, can_approve, can_attest, reminder_days=14, today=None,
             username=None):
     """Return the items (most urgent first). `gateways` are the firewalls the user may see, `runs` the latest runs."""
-    from pyfrc2g_web import changereview, compliance, exceptions, remediation
+    from pyfrc2g_web.services import accepted_risks, change_review, compliance, remediation
 
     today = today or date.today()
     names = {gw["name"] for gw in gateways}
@@ -24,7 +24,7 @@ def collect(db, gateways, runs, *, unrestricted, can_audit, can_approve, can_att
 
     pending = db.change_reviews("pending", names)
     if pending:
-        late = sum(1 for p in pending if changereview.is_overdue(p))
+        late = sum(1 for p in pending if change_review.is_overdue(p))
         items.append(_item("high" if late else "medium", len(pending),
                            "rule changes to validate" + (f" ({late} overdue)" if late else ""), "main.change_review"))
 
@@ -35,8 +35,8 @@ def collect(db, gateways, runs, *, unrestricted, can_audit, can_approve, can_att
             items.append(_item("medium", len(waiting), "accepted risks waiting for approval", "admin.exceptions"))
         today_text = today.isoformat()
         expired = [e for e in listed if e["status"] == "approved" and e.get("expires") and e["expires"] < today_text
-                   and exceptions.renewable(e, listed)]
-        soon = exceptions.expiring(listed, reminder_days, today)
+                   and accepted_risks.renewable(e, listed)]
+        soon = accepted_risks.expiring(listed, reminder_days, today)
         if expired:
             items.append(_item("medium", len(expired), "accepted risks expired, to renew or remove",
                                "admin.exceptions"))
@@ -49,7 +49,7 @@ def collect(db, gateways, runs, *, unrestricted, can_audit, can_approve, can_att
     if late_fixes:
         items.append(_item("high", len(late_fixes), "overdue fixes", "main.remediation_list"))
     if username:
-        from pyfrc2g_web import teams
+        from pyfrc2g_web.services import teams
 
         wanted = teams.mine(db, username)
         mine = [i for i in tracked if i["status"] in remediation.ACTIVE and (i["assignee"] or "").lower() in wanted]
@@ -57,18 +57,18 @@ def collect(db, gateways, runs, *, unrestricted, can_audit, can_approve, can_att
             items.append(_item("medium", len(mine), "findings assigned to you", "main.remediation_list",
                                assignee="me"))
 
-    from pyfrc2g_web import reviewplans
+    from pyfrc2g_web.services import review_plans
 
     due_reviews = [p for p in db.review_plans() if (not p["gateway"] or p["gateway"] in names)
-                   and reviewplans.status(p, today)[0] in ("overdue", "soon")]
+                   and review_plans.status(p, today)[0] in ("overdue", "soon")]
     if due_reviews:
-        late = sum(1 for p in due_reviews if reviewplans.status(p, today)[0] == "overdue")
+        late = sum(1 for p in due_reviews if review_plans.status(p, today)[0] == "overdue")
         items.append(_item("high" if late else "info", len(due_reviews), "periodic reviews due",
                            "main.review_plans"))
 
-    from pyfrc2g_web import targets
+    from pyfrc2g_web.services import score_targets
 
-    over = targets.breaches(gateways, db.settings().get("score_targets"))
+    over = score_targets.breaches(gateways, db.settings().get("score_targets"))
     if over:
         items.append(_item("high", len(over), "firewalls over their score target", "main.dashboard", _anchor="targets"))
 

@@ -121,7 +121,7 @@ pip install .
 Without cloning (git required):
 
 ```bash
-pip install "pyfrc2g @ git+https://github.com/olivierb46/PyFRC2G.git@v2.6.0#subdirectory=engine"
+pip install "pyfrc2g @ git+https://github.com/olivierb46/PyFRC2G.git@v2.7.0#subdirectory=engine"
 ```
 
 ### Option 2: Direct Usage
@@ -731,7 +731,7 @@ PyFRC2G/
 │   │   │   ├── netmodel.py            #   alias / network / port resolution and comparisons
 │   │   │   └── nat.py                 #   NAT rows (port forward, outbound, 1:1)
 │   │   ├── analysis/                  # What is computed from the rows
-│   │   │   ├── audit.py               #   risk detection
+│   │   │   ├── siem_export.py               #   risk detection
 │   │   │   ├── changes.py             #   change report against the previous run
 │   │   │   ├── hits.py                #   hit counters, unused rules
 │   │   │   ├── policy.py              #   compliance policy
@@ -944,6 +944,10 @@ If you were using an older version:
 4. **Usage**: Run `pyfrc2g` or `pyfrc2g --api` for API; `pyfrc2g --backup config.xml` for XML backup.
 
 ## 🆕 What's New (recent)
+
+### 2.7.0
+
+- **Rules in the firewall's exact order**: `--ordered-graphs` draws the rules as a table in the order of the firewall (columns #, Action, Source, Service, Destination, Comment, Note), with repeated headers, "continued" lines, a note on catch-all rules and an end-of-list row; `--ordered-per-page N` sets the rows per page (default 40, from 5 to 200). Off by default
 
 ### 2.6.0
 

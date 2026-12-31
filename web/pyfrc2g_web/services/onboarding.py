@@ -25,7 +25,7 @@ STEPS = (
 
 def status(db):
     """[{key, title, help, endpoint, done}] in order."""
-    from pyfrc2g_web import fwopts
+    from pyfrc2g_web.services import firewall_options
 
     settings = db.settings()
     firewalls = db.firewalls()
@@ -34,12 +34,12 @@ def status(db):
         "firewall": bool(firewalls) or bool(db.uploads(1)) or bool(db.gateways()),
         "analysis": bool(db.gateways()),
         "zones": bool((settings.get("zone_levels") or "").strip()) or any(
-            (fwopts.options(f).get("zone_levels") or "").strip() for f in firewalls),
+            (firewall_options.options(f).get("zone_levels") or "").strip() for f in firewalls),
         "frameworks": bool(settings.get("framework_disabled") or settings.get("frameworks")
                            or settings.get("framework_scope")) or db.get_meta("onboarding:frameworks") == "1",
         "alerts": bool(db.channels()) or bool(db.schedules()),
         "schedule": not api or bool((settings.get("schedule") or "").strip()) or any(
-            fwopts.options(f).get("schedule_mode") == "custom" for f in api),
+            firewall_options.options(f).get("schedule_mode") == "custom" for f in api),
         "users": db.count_users() > 1,
         "backup": db.get_meta("onboarding:backup") == "1",
     }

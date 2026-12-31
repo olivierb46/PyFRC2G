@@ -27,17 +27,16 @@ def read_rows(csv_path):
         return rows, reader.fieldnames or []
 
 
-def _content_key(row):
-    raw = "\x1f".join((row.get(field) or "").strip() for field in _IDENTITY_FIELDS)
-    return "content:" + hashlib.sha1(raw.encode("utf-8"), usedforsecurity=False).hexdigest()
-
-
 def _index(rows, use_ids):
     """Map key -> row; duplicate keys get a #n suffix so nothing is lost."""
     index = {}
     for row in rows:
         rule_id = (row.get("RULE ID") or "").strip() if use_ids else ""
-        base = f"id:{row.get('GATEWAY', '')}:{rule_id}" if rule_id else _content_key(row)
+        if rule_id:
+            base = f"id:{row.get('GATEWAY', '')}:{rule_id}"
+        else:
+            raw = "\x1f".join((row.get(field) or "").strip() for field in _IDENTITY_FIELDS)
+            base = "content:" + hashlib.sha1(raw.encode("utf-8"), usedforsecurity=False).hexdigest()
         key, n = base, 1
         while key in index:
             n += 1

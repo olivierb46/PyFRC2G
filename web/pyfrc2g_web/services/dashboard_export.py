@@ -6,7 +6,7 @@ items: [{"gateway": gateway record with site / owner / tags, "data": latest anal
 
 Three audiences: "technical" (everything: findings, changes, cleanup candidates, remediation), "management" (figures
 and the most frequent findings, no rule detail) and "auditor" (compliance by framework, accepted risks with their
-approvals, changes and the follow-up of the fixes). The management PDF is the executive report (executive.py).
+approvals, changes and the follow-up of the fixes). The management PDF is the executive report (executive_report.py).
 """
 
 import io
@@ -93,15 +93,6 @@ def _remediation_rows(extra):
              i.get("summary") or ""] for i in (extra or {}).get("remediation") or []]
 
 
-def _cleanup_rows(extra):
-    return [[r["name"], r["site"], r["rules"], r["dead"], r["duplicates"], r["disabled"], r["expired"], r["objects"]]
-            for r in ((extra or {}).get("cleanup") or {}).get("rows") or []]
-
-
-def _management_rows(items):
-    return [[r[0], r[3], r[4], r[6], r[7], r[8], r[10], r[11], r[14]] for r in (_summary_row(i) for i in items)]
-
-
 def _frequent(items):
     """The findings grouped by severity and check: [severity, check, occurrences, firewalls], worst first."""
     groups = {}
@@ -139,14 +130,17 @@ def sheets(audience, items, extra=None):
     accepted = ("Accepted risks", ACCEPTED_HEADER, _accepted(items))
     if audience == "management":
         return [("Overview", ["Indicator", "Value"], _overview(items, extra)),
-                ("Firewalls", MANAGEMENT_HEADER, _management_rows(items)),
+                ("Firewalls", MANAGEMENT_HEADER, [[r[0], r[3], r[4], r[6], r[7], r[8], r[10], r[11], r[14]]
+                                                  for r in (_summary_row(i) for i in items)]),
                 ("Frequent findings", FREQUENT_HEADER, _frequent(items))]
     if audience == "auditor":
         return [summary, ("Compliance", COMPLIANCE_HEADER, _compliance_rows(extra)), accepted, changes,
                 ("Remediation", REMEDIATION_HEADER, _remediation_rows(extra))]
     result = [summary, ("Findings", FINDING_HEADER, _findings(items)), accepted, changes]
     if extra:
-        result += [("Cleanup", CLEANUP_HEADER, _cleanup_rows(extra)),
+        cleanup = [[r["name"], r["site"], r["rules"], r["dead"], r["duplicates"], r["disabled"], r["expired"],
+                    r["objects"]] for r in (extra.get("cleanup") or {}).get("rows") or []]
+        result += [("Cleanup", CLEANUP_HEADER, cleanup),
                    ("Remediation", REMEDIATION_HEADER, _remediation_rows(extra))]
     return result
 
@@ -248,7 +242,7 @@ def _pdf(items, scope, branding=None, audience="technical", extra=None):
     analysed = [i for i in items if i["data"]]
     scores = [i["gateway"]["score"] for i in analysed if i["gateway"].get("score") is not None]
     totals = {s: sum((i["data"].get("severities") or {}).get(s, 0) for i in analysed) for s in SEVERITIES}
-    from pyfrc2g_web import branding as brand
+    from pyfrc2g_web.services import branding as brand
 
     heading = "Firewall rules: " + ("audit evidence" if audience == "auditor" else "security review")
     story = brand.flowables(branding, styles, mm) + [Paragraph(heading, styles["Title"]),
@@ -285,7 +279,7 @@ def _pdf(items, scope, branding=None, audience="technical", extra=None):
 
 def collect(db, gateways):
     """Return the export items for these gateways: latest analysis with the accepted risks applied."""
-    from pyfrc2g_web import exceptions as accepted
+    from pyfrc2g_web.services import accepted_risks as accepted
 
     exceptions = db.exceptions()
     items = []
@@ -298,7 +292,7 @@ def collect(db, gateways):
 
 def extras(db, items, audience):
     """What the workbook / PDF of an audience adds to the analyses: compliance, remediation, cleanup candidates."""
-    from pyfrc2g_web import cleanup, compliance
+    from pyfrc2g_web.services import cleanup, compliance
 
     names = {i["gateway"]["name"] for i in items}
     found = {"remediation": [r for r in db.remediations() if r["gateway"] in names]}

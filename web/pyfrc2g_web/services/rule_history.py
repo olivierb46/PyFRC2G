@@ -18,19 +18,6 @@ def key_of(rule):
         "\x1f".join(str(rule.get(f) or "") for f in FIELDS).encode(), usedforsecurity=False).hexdigest()[:16]
 
 
-def _content(rule):
-    return {field: str(rule.get(field) or "") for field in FIELDS}
-
-
-def _hash(content):
-    return hashlib.sha1("\x1f".join(content[f] for f in FIELDS).encode(), usedforsecurity=False).hexdigest()
-
-
-def _diff(old, new):
-    return "; ".join(f"{field}: {old.get(field) or '-'} -> {new.get(field) or '-'}" for field in FIELDS
-                     if (old.get(field) or "") != (new.get(field) or ""))
-
-
 def record(db, gateway, analysis_id, data, when):
     """Update the history with the rules of one analysis. Return the number of events written."""
     known = db.rule_history(gateway)
@@ -41,8 +28,9 @@ def record(db, gateway, analysis_id, data, when):
         if key in seen:
             continue
         seen.add(key)
-        content = _content(rule)
-        digest = _hash(content)
+        content = {field: str(rule.get(field) or "") for field in FIELDS}
+        joined = "\x1f".join(content[f] for f in FIELDS).encode()
+        digest = hashlib.sha1(joined, usedforsecurity=False).hexdigest()
         old = known.get(key)
         if old is None:
             rows.append({"rule_key": key, "first_seen": when, "last_seen": when, "last_changed": when,
@@ -53,7 +41,10 @@ def record(db, gateway, analysis_id, data, when):
         elif old["content_hash"] != digest:
             rows.append(dict(old, last_seen=when, last_changed=when, content_hash=digest, content=content,
                              changes=old["changes"] + 1, removed=None))
-            events.append((key, when, "modified", analysis_id, _diff(old["content"], content)))
+            before = old["content"]
+            diff = "; ".join(f"{field}: {before.get(field) or '-'} -> {content[field] or '-'}"
+                             for field in FIELDS if (before.get(field) or "") != content[field])
+            events.append((key, when, "modified", analysis_id, diff))
         else:
             if old["removed"]:
                 events.append((key, when, "back", analysis_id, "the rule is back"))

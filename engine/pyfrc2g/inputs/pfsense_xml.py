@@ -65,9 +65,6 @@ def _has_flag(parent, tag):
     return (elem.text or "").strip().lower() not in _FALSE_FLAG_VALUES
 
 
-def _get_hostname(root):
-    """Return <system><hostname> from a parsed XML root, or None."""
-    return _get_child_text(root.find("system"), "hostname", "") or None
 
 
 def _extract_address(source_or_dest):
@@ -399,7 +396,7 @@ def parse_xml_backup(xml_path):
         logging.error("Could not detect backup type (pfSense or OPNSense)")
         return None, [], None, None, []
 
-    gateway_name = _get_hostname(root)
+    gateway_name = _get_child_text(root.find("system"), "hostname", "") or None  # <system><hostname>
     if gateway_name:
         logging.info(f"Gateway name from XML: {gateway_name}")
 

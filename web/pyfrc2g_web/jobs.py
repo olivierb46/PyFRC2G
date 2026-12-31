@@ -26,7 +26,7 @@ import time
 import traceback
 import zipfile
 
-from pyfrc2g_web.db import now
+from pyfrc2g_web.models import now
 
 RUN_LOCK = threading.RLock()
 ARCHIVE_SUFFIXES = (".zip", ".tar", ".tar.gz", ".tgz")
@@ -226,10 +226,10 @@ def _args(work, extra=(), policy="", zones=None, zone_policy=""):
 
 def firewall_target(firewall, work, opts=None):
     """Engine target dict (see config.FIREWALLS) from a firewall record; CA written to work/."""
-    from pyfrc2g_web import fwopts
+    from pyfrc2g_web.services import firewall_options
 
     conf = firewall["config"]
-    target = fwopts.target(firewall, opts or fwopts.options(firewall))
+    target = firewall_options.target(firewall, opts or firewall_options.options(firewall))
     if (conf.get("ca_pem") or "").strip():
         path = os.path.join(work, f"ca-{firewall['id']}.pem")
         with open(path, "w", encoding="utf-8") as f:
@@ -248,7 +248,7 @@ def test_firewall(firewall, settings, tmp_dir):
     from pyfrc2g.config import Config
     from pyfrc2g.inputs.api_client import new_client
 
-    from pyfrc2g_web import fwopts
+    from pyfrc2g_web.services import firewall_options
 
     if not RUN_LOCK.acquire(timeout=5):
         return False, ["An analysis is running: try again in a moment."], []
@@ -260,7 +260,7 @@ def test_firewall(firewall, settings, tmp_dir):
     lines, detected, ok = [], [], False
     try:
         apply_settings(settings)
-        opts = fwopts.options(firewall)
+        opts = firewall_options.options(firewall)
         target = firewall_target(firewall, work, opts)
         target["interfaces"] = []  # Detect every interface, whatever is selected.
         client = new_client(Config(target=target, output_base=work))
@@ -367,7 +367,7 @@ def _build_analysis(config, gateway_dir, host, source_label, run_id):
     from pyfrc2g.analysis.risk import level
     from pyfrc2g.model.rules import interface_stats
 
-    from pyfrc2g_web import flows
+    from pyfrc2g_web.services import flow_search
 
     rows = _read_csv(os.path.join(gateway_dir, f"{host}_ALL_flows.csv")) or []
     audit = _read_csv(os.path.join(gateway_dir, f"{host}_AUDIT.csv")) or []
@@ -389,7 +389,7 @@ def _build_analysis(config, gateway_dir, host, source_label, run_id):
     data = {
         "gateway": host, "gateway_type": config.gateway_type, "source": source_label,
         "generated": now(), "run_id": run_id, "fingerprint": fingerprint,
-        "maps": flows.snapshot(),  # Alias tables, for the flow search.
+        "maps": flow_search.snapshot(),  # Alias tables, for the flow search.
         "rules": rows, "audit": audit, "audit_all": everything, "severities": severities,
         "changes": _read_csv(os.path.join(gateway_dir, f"{host}_CHANGES.csv")),
         "nat": _read_csv(os.path.join(gateway_dir, f"{host}_NAT.csv")) or [],
@@ -419,7 +419,7 @@ def _analyse_one(state, run_id, work, loaded, kind, source_label, firewall_id=No
     """Run the pipeline on one loaded configuration and store the result (opts: firewall options)."""
     from pyfrc2g.pipeline import process_firewall
 
-    from pyfrc2g_web import fwopts
+    from pyfrc2g_web.services import firewall_options
 
     db, settings, args = state["db"], state["settings"], state["args"]
     config = loaded[0]
@@ -430,7 +430,7 @@ def _analyse_one(state, run_id, work, loaded, kind, source_label, firewall_id=No
     previous = db.gateway(host)
     _restore_state(gateway_dir, host, previous["state"] if previous else {})
 
-    from pyfrc2g_web import exceptions as accepted
+    from pyfrc2g_web.services import accepted_risks as accepted
 
     args.exceptions = accepted.engine_list(db.exceptions())  # Accepted risks: left out of every report.
     process_firewall(loaded, args, from_backup=(kind == "upload"))
@@ -440,12 +440,12 @@ def _analyse_one(state, run_id, work, loaded, kind, source_label, firewall_id=No
     data = artifacts = None
     if os.path.isfile(report):
         data, artifacts = _build_analysis(config, gateway_dir, host, source_label, run_id)
-        from pyfrc2g_web import exceptions
+        from pyfrc2g_web.services import accepted_risks
 
-        exceptions.apply(data, db.exceptions(), host)  # Accepted risks leave the findings and the score.
+        accepted_risks.apply(data, db.exceptions(), host)  # Accepted risks leave the findings and the score.
         if opts is None or opts["svg"]:
             artifacts += _render_svgs(config, data["rules"], work)
-        summary = exceptions.summary(data)
+        summary = accepted_risks.summary(data)
     gateway_id = db.save_gateway(host, kind, config.gateway_type, _collect_state(gateway_dir, host),
                                  firewall_id=firewall_id, upload_id=upload_id, summary=summary)
     if opts is not None and kind == "upload":  # Settings given with the file: kept for the next analyses.
@@ -456,20 +456,20 @@ def _analyse_one(state, run_id, work, loaded, kind, source_label, firewall_id=No
         before = db.analyses(gateway_id)
         previous = db.analysis(before[0]["id"])["data"] if before else None  # For the alerts (notify.py).
         analysis_id = db.add_analysis(gateway_id, run_id, data, artifacts)
-        from pyfrc2g_web import remediation
+        from pyfrc2g_web.services import remediation
 
         remediation.sync(db, host, data)  # Tracked findings that are gone are fixed, those that return reopen.
-        from pyfrc2g_web import changereview
+        from pyfrc2g_web.services import change_review
 
-        new_changes = changereview.record(db, host, analysis_id, data)  # Rule changes wait for a validation.
-        from pyfrc2g_web import rulehistory
+        new_changes = change_review.record(db, host, analysis_id, data)  # Rule changes wait for a validation.
+        from pyfrc2g_web.services import rule_history
 
-        rulehistory.update(db, host, analysis_id, data, data.get("generated") or now())  # When rules come and go.
+        rule_history.update(db, host, analysis_id, data, data.get("generated") or now())  # When rules come and go.
         notifier = getattr(db, "notifier", None)
         if new_changes or (previous is not None and notifier is not None):
-            from pyfrc2g_web import access, notify
+            from pyfrc2g_web.services import firewall_access, notify
 
-            labels = next(({"site": gw["site"], "tags": gw["tags"]} for gw in access.labelled_gateways(db)
+            labels = next(({"site": gw["site"], "tags": gw["tags"]} for gw in firewall_access.labelled_gateways(db)
                            if gw["name"] == host), {})  # Alerts are routed by site and tag.
             if new_changes:
                 notify.change_alert(db, host, data.get("changes") or [], labels)
@@ -479,8 +479,8 @@ def _analyse_one(state, run_id, work, loaded, kind, source_label, firewall_id=No
                                     (opts or {}).get("change_windows") or settings.get("change_windows"), labels)
         db.prune_analyses(gateway_id, (opts or {}).get("retention") or settings.get("retention", 30))
         logging.info(f"✓ Analysis of {host} stored ({len(artifacts)} files, encrypted)")
-        if fwopts.ciso_auto(opts, settings) if opts else settings.get("ciso_auto"):
-            from pyfrc2g_web import ciso
+        if firewall_options.ciso_auto(opts, settings) if opts else settings.get("ciso_auto"):
+            from pyfrc2g_web.services import ciso
 
             if ciso.configured(settings):
                 ciso.send_analysis(db, settings, analysis_id, state["tmp_dir"], "automatic")
@@ -498,18 +498,18 @@ def _load_api_source(db, settings, source, work):
     """
     from pyfrc2g.cli import load_job
 
-    from pyfrc2g_web import fwopts
+    from pyfrc2g_web.services import firewall_options
 
     firewall = db.firewall(source["firewall_id"])
     if firewall is None:
         raise JobError("firewall not found")
-    opts = fwopts.options(firewall)
+    opts = firewall_options.options(firewall)
     target = firewall_target(firewall, work, opts)
-    extra = fwopts.arguments(opts, firewall["type"], settings)
+    extra = firewall_options.arguments(opts, firewall["type"], settings)
     if source.get("force"):
         extra.append("--force")
-    args = _args(work, extra, fwopts.policy_texts(opts, settings), fwopts.zone_levels(opts, settings),
-                 settings.get("zone_policy"))
+    args = _args(work, extra, firewall_options.policy_texts(opts, settings),
+                 firewall_options.zone_levels(opts, settings), settings.get("zone_policy"))
     loaded, _ = load_job(target, args, from_backup=False)
     if loaded is None:
         raise JobError(f"{firewall['name']}: rules could not be retrieved (see the log)")
@@ -577,11 +577,11 @@ def _notify_failure(db, source, error):
         notifier = getattr(db, "notifier", None)
         if notifier is None:
             return
-        from pyfrc2g_web import access
+        from pyfrc2g_web.services import firewall_access
 
         firewall = db.firewall(source["firewall_id"]) if source.get("firewall_id") else None
         name = (firewall or {}).get("name") or source.get("name") or "file upload"
-        labels = next(({"site": gw["site"], "tags": gw["tags"]} for gw in access.labelled_gateways(db)
+        labels = next(({"site": gw["site"], "tags": gw["tags"]} for gw in firewall_access.labelled_gateways(db)
                        if gw["name"] == name), {})
         notifier.failure(name, str(error)[:200], labels)
     except Exception:
@@ -594,7 +594,7 @@ def _run_sources(state, run_id, sources, settings, prefetched, exit_code, gatewa
     db = state["db"]
     for index, source in enumerate(sources):
         if source["kind"] == "ciso":
-            from pyfrc2g_web import ciso
+            from pyfrc2g_web.services import ciso
 
             ok, _ = ciso.send_analysis(db, settings, source["analysis_id"], state["tmp_dir"],
                                        source.get("username", "-"))
@@ -612,9 +612,9 @@ def _run_sources(state, run_id, sources, settings, prefetched, exit_code, gatewa
                 extra = ["--format", upload["format"]]
                 if not settings.get("automatic_rules", True):
                     extra.append("--no-automatic-rules")
-                from pyfrc2g_web import fwopts
+                from pyfrc2g_web.services import firewall_options
 
-                args = _args(work, extra, settings.get("policy"), fwopts.zone_levels(None, settings),
+                args = _args(work, extra, settings.get("policy"), firewall_options.zone_levels(None, settings),
                                  settings.get("zone_policy"))
                 name = source.get("name") or None
                 loaded = load_backup_file(path, args, gateway_name_override=name,
@@ -632,16 +632,16 @@ def _run_sources(state, run_id, sources, settings, prefetched, exit_code, gatewa
                          if source.get(key)}
                 opts = None
                 if hints or (known and known.get("options") is not None):
-                    from pyfrc2g_web import fwopts
+                    from pyfrc2g_web.services import firewall_options
 
-                    opts = fwopts.options({"config": {**((known or {}).get("options") or {}), **hints}})
+                    opts = firewall_options.options({"config": {**((known or {}).get("options") or {}), **hints}})
                     extra = ["--format", upload["format"],
-                             *fwopts.arguments(opts, loaded[0].gateway_type, settings)]
-                    args = _args(work, extra, fwopts.policy_texts(opts, settings),
-                                 fwopts.zone_levels(opts, settings), settings.get("zone_policy"))
+                             *firewall_options.arguments(opts, loaded[0].gateway_type, settings)]
+                    args = _args(work, extra, firewall_options.policy_texts(opts, settings),
+                                 firewall_options.zone_levels(opts, settings), settings.get("zone_policy"))
                     loaded = load_backup_file(path, args, gateway_name_override=name,
                                               default_name=base_name(upload["filename"]),
-                                              target=fwopts.backup_target(opts))
+                                              target=firewall_options.backup_target(opts))
                     if loaded is None:
                         raise JobError(f"{upload['filename']}: format not recognised or file unreadable")
                 label = f"File {upload['filename']}"
@@ -741,14 +741,14 @@ class Scheduler:
 
     def due_times(self):
         """{firewall id: next scheduled analysis (epoch)} of the enabled scheduled firewalls."""
-        from pyfrc2g_web import fwopts
+        from pyfrc2g_web.services import firewall_options
 
         settings = self.db.settings()
         due = {}
         for firewall in self.db.firewalls():
             if not firewall["enabled"]:
                 continue
-            interval = fwopts.schedule_interval(fwopts.options(firewall), settings)
+            interval = firewall_options.schedule_interval(firewall_options.options(firewall), settings)
             if interval:
                 due[firewall["id"]] = max(self._last(firewall["id"]) + interval, time.time())
         return due
@@ -777,7 +777,7 @@ class Scheduler:
     def _stale(self):
         """Alert on the API firewalls whose last analysis is too old."""
         try:
-            from pyfrc2g_web import notify
+            from pyfrc2g_web.services import notify
 
             notify.check_stale(self.db)
         except Exception as e:
@@ -786,7 +786,7 @@ class Scheduler:
     def _reports(self):
         """Send the scheduled e-mail reports that are due (see notify.run_reports)."""
         try:
-            from pyfrc2g_web import notify
+            from pyfrc2g_web.services import notify
 
             notify.run_reports(self.db)
         except Exception as e:
@@ -799,30 +799,30 @@ class Scheduler:
         if self.db.get_meta("risk_reminder_day") == today:
             return
         self.db.set_meta("risk_reminder_day", today)
-        from pyfrc2g_web import (
-            auditexport,
-            changereview,
+        from pyfrc2g_web.services import (
+            accepted_risks,
+            audit_log_export,
+            change_review,
             compliance,
-            exceptions,
             notices,
-            prefs,
+            preferences,
             recertification,
             remediation,
-            review,
-            reviewplans,
+            review_plans,
+            rule_ownership,
         )
 
-        for name, task in (("accepted risk reminder", lambda: exceptions.remind(self.db, self.reminder_days)),
-                           ("accepted risk expiry", lambda: exceptions.expire(self.db, self.runner)),
+        for name, task in (("accepted risk reminder", lambda: accepted_risks.remind(self.db, self.reminder_days)),
+                           ("accepted risk expiry", lambda: accepted_risks.expire(self.db, self.runner)),
                            ("upload purge", self.db.prune_uploads),
-                           ("review reminder", lambda: review.remind(self.db)),
+                           ("review reminder", lambda: rule_ownership.remind(self.db)),
                            ("remediation reminder", lambda: remediation.remind(self.db)),
-                           ("review plan reminder", lambda: reviewplans.remind(self.db)),
-                           ("change validation reminder", lambda: changereview.remind(self.db)),
-                           ("delegation", lambda: prefs.apply_delegation(self.db)),
+                           ("review plan reminder", lambda: review_plans.remind(self.db)),
+                           ("change validation reminder", lambda: change_review.remind(self.db)),
+                           ("delegation", lambda: preferences.apply_delegation(self.db)),
                            ("recertification reminder", lambda: recertification.auto_remind(self.db, notices,
                                                                                              "/recertify")),
-                           ("signed audit export", lambda: auditexport.scheduled(self.db)),
+                           ("signed audit export", lambda: audit_log_export.scheduled(self.db)),
                            ("compliance history", lambda: (compliance.migrate_legacy(self.db),
                                                            compliance.snapshot(self.db)))):
             try:
